@@ -1,4 +1,6 @@
+#include "sql/range_optimizer/index_intersect_plan.h"
 #include "sql/range_optimizer/index_intersect.h"
+#include "sql/range_optimizer/index_subquery_scan.h"
 
 #include <stdio.h>
 
@@ -12,23 +14,28 @@
 IndexIntersectIterator::IndexIntersectIterator(
     THD *thd, MEM_ROOT *return_mem_root, TABLE *table,
     unique_ptr_destroy_only<RowIterator> cpk_child,
-    Mem_root_array<unique_ptr_destroy_only<RowIterator>> children)
+    Mem_root_array<unique_ptr_destroy_only<RowIterator>> children,
+    Mem_root_array<Index_scan_type> *scan_types)
     : TableRowIterator(thd, table),
       m_cpk_child(std::move(cpk_child)),
       m_children(std::move(children)),
+      m_scan_types(scan_types),
       mem_root(return_mem_root) {}
 
 IndexIntersectIterator::~IndexIntersectIterator() {
   DBUG_TRACE;
   if (table()->file->inited) table()->file->ha_rnd_end();
+  uint i = 0;
   for (unique_ptr_destroy_only<RowIterator> &quick : m_children) {
-    IndexRangeScanIterator *range =
-        down_cast<IndexRangeScanIterator *>(quick.get()->real_iterator());
-    range->file = nullptr;
+    if ((*m_scan_types)[i] == Index_scan_type::RANGE_SCAN) {
+      IndexRangeScanIterator *range =
+          static_cast<IndexRangeScanIterator *>(quick.get()->real_iterator());
+      range->file = nullptr;
+    }
   }
   if (m_cpk_child) {
     IndexRangeScanIterator *range =
-        down_cast<IndexRangeScanIterator *>(m_cpk_child.get()->real_iterator());
+        static_cast<IndexRangeScanIterator *>(m_cpk_child.get()->real_iterator());
     table()->file->ha_extra(HA_EXTRA_DISABLE_UNIQUE_RECORD_FILTER);
     range->file = nullptr;
   }
@@ -39,6 +46,7 @@ IndexIntersectIterator::~IndexIntersectIterator() {
 void close_unique_tree_for_expansion (TREE *tree) {
   tree->flag= TREE_ONLY_DUPS;
 }
+
 
 /**
   @brief
@@ -107,15 +115,30 @@ bool IndexIntersectIterator::Init() {
         });
     table()->no_keyread = false;
 
-    for (unique_ptr_destroy_only<RowIterator> &child : m_children) {
+    for (uint i = 0; i < m_children.size(); i++) {
+      unique_ptr_destroy_only<RowIterator> &child = m_children[i];
+      Index_scan_type scan_type = (*m_scan_types)[i];
+      uint keyno;
+      switch (scan_type) {
+      case Index_scan_type::RANGE_SCAN: {
+        IndexRangeScanIterator *range_scan_it =
+        down_cast<IndexRangeScanIterator *> (child->real_iterator());
+        keyno = range_scan_it->index;
+        break;
+      }
+      case Index_scan_type::SUBQUERY_SCAN: {
+        IndexSubqueryScanIterator *subquery_scan_it =
+        down_cast<IndexSubqueryScanIterator *> (child->real_iterator());
+        keyno = subquery_scan_it->m_index;
+        break;
+      }
+      }
       /*
          For each child index only range scan has to be performed.
          Init() might reset table->key_read to false. Take care to let
          it know that index merge needs to read only index entries.
       */
-      IndexRangeScanIterator *range_scan_it =
-          down_cast<IndexRangeScanIterator *>(child->real_iterator());
-      table()->covering_keys.set_bit(range_scan_it->index);
+      table()->covering_keys.set_bit(keyno);
       if (child->Init()) return true;
       // Make sure that index only access is used.
       assert(table()->key_read == true);
@@ -141,7 +164,7 @@ bool IndexIntersectIterator::Init() {
           }
         }
 
-        handler *child_file = range_scan_it->file;
+        handler *child_file = table()->file;
         child_file->position(table()->record[0]);
         if (unique->unique_add(child_file->ref)) {
           return true;
@@ -158,6 +181,7 @@ bool IndexIntersectIterator::Init() {
       if (child == m_children[0] && unique->is_in_memory()) {
         close_unique_tree_for_expansion(unique->get_unique_tree());
       }
+      table()->file->ha_index_end();
     }
 
   }

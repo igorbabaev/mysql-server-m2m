@@ -821,7 +821,7 @@ AccessPath *PossiblyAttachFilter(AccessPath *path,
       } else {
         // Known to be always true, so skip it.
       }
-    } else {
+    } else if (!cond->real_item()->is_redundant_condition()) {
       items.push_back(cond);
     }
   }
@@ -1920,6 +1920,8 @@ static AccessPath *GetTableAccessPath(THD *thd, QEP_TAB *qep_tab,
       table_path = NewMaterializeInformationSchemaTableAccessPath(
           thd, table_path, qep_tab->table_ref, qep_tab->condition());
     }
+
+    SetUsedSubqueryScans(table_path);
   }
   return table_path;
 }

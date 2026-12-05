@@ -519,6 +519,8 @@ class Item_in_optimizer final : public Item_bool_func {
   const char *func_name() const override { return "<in_optimizer>"; }
   Item_cache **get_cache() { return &cache; }
   void update_used_tables() override;
+  bool maybe_used_for_index_subquery_scan() override;
+  bool is_redundant_condition() override;
 };
 
 /// Abstract factory interface for creating comparison predicates.
@@ -2774,6 +2776,8 @@ class Item_cond_and final : public Item_cond {
                              double rows_in_table) override;
 
   bool contains_only_equi_join_condition() const override;
+
+  Item *get_without_redundant_conjuncts();
 };
 
 class Item_cond_or final : public Item_cond {

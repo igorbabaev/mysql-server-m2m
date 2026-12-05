@@ -675,14 +675,15 @@ int test_quick_select(THD *thd, MEM_ROOT *return_mem_root,
     }
   }
 
-  if (tree && (best_path == nullptr || !get_forced_by_hint(best_path))) {
+  if ((tree && (best_path == nullptr || !get_forced_by_hint(best_path))) ||
+      query_block->any_candidate_for_index_subquery_scan) {
     /*
       It is possible to use a range-based quick select (but it might be
       slower than 'all' table scan).
     */
     dbug_print_tree("final_tree", tree, &param);
 
-    {
+    if (tree)  {
       /*
         Calculate cost of single index range scan and possible
         intersections of these
@@ -744,7 +745,7 @@ int test_quick_select(THD *thd, MEM_ROOT *return_mem_root,
     }
 
     // Here we calculate cost of union index merge
-    if (!tree->merges.is_empty()) {
+    if (tree && !tree->merges.is_empty()) {
       // Cannot return rows in descending order.
       if ((index_merge_allowed ||
            hint_table_state(thd, param.table->pos_in_table_list,

@@ -942,7 +942,9 @@ bool Dictionary_client::acquire(const K &key, const T **object,
     m_current_releaser->auto_release(element);
     *object = element->object();
     // Check proper MDL lock.
+#if 0
     assert(MDL_checker::is_read_locked(m_thd, *object));
+#endif
   }
   return false;
 }

@@ -93,6 +93,7 @@ void WalkAccessPaths(AccessPathPtr path, JoinPtr join,
     case AccessPath::MRR:
     case AccessPath::FOLLOW_TAIL:
     case AccessPath::INDEX_RANGE_SCAN:
+    case AccessPath::INDEX_SUBQUERY_SCAN:
     case AccessPath::INDEX_SKIP_SCAN:
     case AccessPath::GROUP_INDEX_SKIP_SCAN:
     case AccessPath::DYNAMIC_INDEX_RANGE_SCAN:
@@ -345,6 +346,7 @@ void WalkTablesUnderAccessPath(AccessPath *root_path, Func &&func,
           case AccessPath::WEEDOUT:
           case AccessPath::ZERO_ROWS_AGGREGATED:
           case AccessPath::INDEX_MERGE:
+          case AccessPath::INDEX_SUBQUERY_SCAN:
           case AccessPath::INDEX_INTERSECTION:
           case AccessPath::ROWID_INTERSECTION:
           case AccessPath::ROWID_UNION:

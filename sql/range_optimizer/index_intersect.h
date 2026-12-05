@@ -108,7 +108,9 @@ class IndexIntersectIterator : public TableRowIterator {
   IndexIntersectIterator(
       THD *thd, MEM_ROOT *mem_root, TABLE *table,
       unique_ptr_destroy_only<RowIterator> cpk_child,
-      Mem_root_array<unique_ptr_destroy_only<RowIterator>> children);
+      Mem_root_array<unique_ptr_destroy_only<RowIterator>> children,
+      Mem_root_array<Index_scan_type> *scan_types
+      );
   ~IndexIntersectIterator() override;
 
  private:
@@ -123,6 +125,8 @@ class IndexIntersectIterator : public TableRowIterator {
 
   /** range quick selects this index_intersect read consists of */
   Mem_root_array<unique_ptr_destroy_only<RowIterator>> m_children;
+
+  Mem_root_array<Index_scan_type> *m_scan_types;
 
   MEM_ROOT *mem_root;
 

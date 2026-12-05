@@ -5,11 +5,13 @@
 
 #include "sql/range_optimizer/range_opt_param.h"
 #include "sql/range_optimizer/index_range_scan_plan.h"
+#include "sql/range_optimizer/index_subquery_scan_plan.h"
 #include "sql/range_optimizer/tree.h"
 #include "sql/join_optimizer/access_path.h"
 #include "sql/range_optimizer/path_helpers.h"
 #include "sql/uniques_counted.h"
 #include "sql/sql_optimizer.h"  // JOIN
+
 
 /** This function is used by explain for index intersect access */
 void add_keys_and_lengths_index_intersection(const AccessPath *path,
@@ -57,7 +59,7 @@ void Index_intersect_plan::update(const Index_intersect_plan &plan) {
 
 /**
   @brief
-  Build INDEX_SCAN_INFO structure for an index scan
+  Build INDEX_SCAN_INFO structure for an index range scan
 
   @param param         Parameter from test_quick_select function
   @param idx           Index of key in param->keys used by the scan
@@ -92,7 +94,7 @@ void Index_intersect_plan::update(const Index_intersect_plan &plan) {
   If the evaluated index scan is not turned down the function returns
   the pointer to the corresponding info structure.
 */
-static INDEX_SCAN_INFO *make_index_scan_info(
+static INDEX_SCAN_INFO *make_index_range_scan_info(
                         RANGE_OPT_PARAM *param, int idx, SEL_ROOT *sel_root,
                         Mem_root_array<INDEX_SCAN_INFO *> &index_scans,
                         double cutoff_cost, uint cpk_no) {
@@ -143,6 +145,7 @@ static INDEX_SCAN_INFO *make_index_scan_info(
     index_scans.push_back(idx_scan);
   }
 
+  idx_scan->scan_type = Index_scan_type::RANGE_SCAN;
   idx_scan->idx = idx;
   idx_scan->keynr = param->real_keynr[idx];
   idx_scan->sel_root = sel_root;
@@ -152,6 +155,7 @@ static INDEX_SCAN_INFO *make_index_scan_info(
                           param->table->file->stats.records;
   idx_scan->index_scan_cost = idx_only_scan_cost;
   idx_scan->mrr_flags = mrr_flags;
+  idx_scan->subq = nullptr;
 
   return idx_scan;
 }
@@ -241,6 +245,7 @@ AccessPath *MakeIntersectionIndexScan(RANGE_OPT_PARAM *param,
   return path;
 }
 
+
 /**
   @brief Find the best index intersect and make access path for it
 
@@ -277,18 +282,25 @@ AccessPath *get_best_index_intersect(RANGE_OPT_PARAM *param,
   cpk_no = ((table->file->primary_key_is_clustered()) ? table->s->primary_key
                                                       : MAX_KEY);
   Mem_root_array<INDEX_SCAN_INFO *> index_scans(param->temp_mem_root);
+  Mem_root_array<Index_scan_type> index_scan_types(param->temp_mem_root);
 
-  for (uint idx = 0; idx < param->keys; idx++) {
+  uint keys = tree ? param->keys : 0;
+
+  for (uint idx = 0; idx < keys; idx++) {
     INDEX_SCAN_INFO *scan;
     if (!tree->keys[idx]) continue;
-    if (!(scan = make_index_scan_info(param, idx, tree->keys[idx],
-                                      index_scans, cutoff_cost, cpk_no))) {
+    if (!(scan = make_index_range_scan_info(param, idx, tree->keys[idx],
+                                            index_scans, cutoff_cost,
+                                            cpk_no))) {
       continue;
     }
     if (param->real_keynr[idx] == cpk_no) {
       cpk_scan = scan;
     }
   }
+
+  make_index_subquery_scans_info_for_table(table, param,
+                                           index_scans, cutoff_cost);
 
   uint n_scans = index_scans.size();
   if (!n_scans || ((n_scans == 1) && !cpk_scan)) return nullptr;
@@ -321,16 +333,28 @@ AccessPath *get_best_index_intersect(RANGE_OPT_PARAM *param,
   if (best_plan.m_steps[0].m_cpk_scan &&
       !(cpk_child = MakeIntersectionIndexScan(param, tree,
                                     best_plan.m_steps[0].m_cpk_scan))) {
-      return nullptr;
+    return nullptr;
   }
-  auto *children =  new (param->return_mem_root)
+  auto *children = new (param->return_mem_root)
       Mem_root_array<AccessPath *>(param->return_mem_root);
+  auto *child_types = new (param->return_mem_root)
+      Mem_root_array<Index_scan_type>(param->return_mem_root);
   children->resize(n_child_scans);
+  child_types->resize(n_child_scans);
   for (unsigned i = 0; i < n_child_scans; ++i) {
     INDEX_SCAN_INFO *idx_scan = best_plan.m_steps[i].m_index_scan;
-    if (!((*children)[i] = MakeIntersectionIndexScan(param, tree, idx_scan))) {
-      return nullptr;
+    if (idx_scan->scan_type == Index_scan_type::SUBQUERY_SCAN) {
+      if (!((*children)[i] = MakeIntersectionIndexSubqueryScan(param,
+                                                               idx_scan))) {
+        return nullptr;
+      }
+      (*child_types)[i] = Index_scan_type::SUBQUERY_SCAN;
+      continue;
     }
+    if (!((*children)[i] = MakeIntersectionIndexScan(param, tree, idx_scan))) {
+       return nullptr;
+    }
+    (*child_types)[i] = Index_scan_type::RANGE_SCAN;
   }
 
   AccessPath *intersection_path = nullptr;
@@ -339,6 +363,7 @@ AccessPath *get_best_index_intersect(RANGE_OPT_PARAM *param,
   intersection_path->index_intersection().table = table;
   intersection_path->index_intersection().forced_by_hint = forced;
   intersection_path->index_intersection().children = children;
+  intersection_path->index_intersection().child_types= child_types;
   intersection_path->index_intersection().cpk_child = cpk_child;
   intersection_path->set_cost(best_plan.get_cost());
   double out_rows = best_plan.m_steps[best_plan.m_steps.size()-1].m_out_rows;
@@ -646,5 +671,13 @@ void Index_intersect_plan::find_best_index_intersect_extension(
       find_best_index_intersect_extension(idx_scans, i+1, cpk_scan, best);
       m_steps.pop_back();
     }
+  }
+}
+
+void SetUsedSubqueryScans(AccessPath *table_path) {
+  if (table_path->type != AccessPath::INDEX_INTERSECTION) return;
+  for (AccessPath *child : *table_path->index_intersection().children) {
+    if (child->type != AccessPath::INDEX_SUBQUERY_SCAN) continue;
+    child->index_subquery_scan().subq->set_as_used_for_index_subquery_scan();
   }
 }

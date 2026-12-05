@@ -491,6 +491,8 @@ SET(SQL_SHARED_SOURCES
   range_optimizer/index_range_scan_plan.cc
   range_optimizer/index_skip_scan.cc
   range_optimizer/index_skip_scan_plan.cc
+  range_optimizer/index_subquery_scan.cc
+  range_optimizer/index_subquery_scan_plan.cc
   range_optimizer/partition_pruning.cc
   range_optimizer/range_analysis.cc
   range_optimizer/range_optimizer.cc

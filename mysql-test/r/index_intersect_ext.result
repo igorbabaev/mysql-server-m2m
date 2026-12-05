@@ -1,0 +1,1311 @@
+update mysql.server_cost set cost_value=0.0002
+where cost_name='key_compare_cost';
+update mysql.server_cost set cost_value=0.005
+where cost_name='row_evaluate_cost';
+flush optimizer_costs;
+set global innodb_stats_persistent=on;
+set optimizer_switch='index_merge_sort_intersection=on';
+set optimizer_switch='index_subquery_scan=on';
+set global sort_buffer_size=default;
+set session sort_buffer_size=1024*1024*8;
+select @@sort_buffer_size;
+@@sort_buffer_size
+8388608
+create database index_intersect_ext;
+use index_intersect_ext;
+create table t10 (a int) engine=myisam;
+insert into t10 values (0),(1),(2),(3),(4),(5),(6),(7),(8),(9);
+create table t100 as select 10*r2.a+r1.a as a from t10 as r1, t10 as r2;
+create table t1K as select 10*r2.a+r1.a as a from t10 as r1, t100 as r2;
+create table t100K as select 100*r2.a + r1.a as a from t100 as r1, t1K as r2;
+create table ta (pk int primary key auto_increment, a int) engine=myisam;
+insert into ta(a) select a mod 1000 from t100K order by rand(13);
+create table tb (pk int primary key auto_increment, a int) engine=myisam;
+insert into tb(a) select a mod 500 from t100K order by rand(17);
+create table tc (pk int primary key auto_increment, a int) engine=myisam;
+insert into tc(a) select a mod 2000 from t100K order by rand(19);
+create table te (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into te(a) select a mod 10000 from t100K order by rand(23);
+create table tf (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into tf(a) select a mod 10000 from t100K order by rand(29);
+create table t(
+pk int primary key auto_increment,
+a int,
+b int,
+c int,
+d int,
+e char(5),
+f char(5),
+filler1 char(255) default 'xxx',
+filler2 char(255) default 'yyy',
+filler3 char(255) default 'zzz'
+) engine=innodb, stats_persistent=1;
+insert into t(a,b,c,d,e,f,filler1,filler2)
+select ta.a, tb.a, tc.a, ta.a, te.a, tf.a,
+concat('xxx',ta.pk),
+concat(concat(concat(concat('yyy',tc.a),tc.a),tc.a),tc.a)
+from ta, tb, tc, te, tf
+where ta.pk = tb.pk and ta.pk = tc.pk and ta.pk = te.pk and ta.pk = tf.pk;
+drop table ta,tb,tc,te,tf;
+create index idx_a on t(a);
+create index idx_b on t(b);
+create index idx_c on t(c);
+create index idx_e on t(e(3));
+create index idx_f on t(f(2));
+analyze table t;
+Table	Op	Msg_type	Msg_text
+index_intersect_ext.t	analyze	status	OK
+select count(*) from t;
+count(*)
+100000
+select count(distinct a) from t;
+count(distinct a)
+1000
+select count(distinct b) from t;
+count(distinct b)
+500
+select count(distinct c) from t;
+count(distinct c)
+2000
+select count(distinct e) from t;
+count(distinct e)
+10000
+select count(distinct(substr(e,1,3))) from t;
+count(distinct(substr(e,1,3)))
+1000
+select count(distinct f) from t;
+count(distinct f)
+10000
+select count(distinct(substr(e,1,2))) from t;
+count(distinct(substr(e,1,2)))
+100
+set session sort_buffer_size=default;
+select @@sort_buffer_size;
+@@sort_buffer_size
+262144
+# for test stability manually set statistical values for t/idx_* must
+# correspond to the result values returned by the select queries above
+update mysql.innodb_index_stats set stat_value = 100000
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 1000
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_a' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 100000
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_a' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_index_stats set stat_value = 500
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_b' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 100000
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_b' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_index_stats set stat_value = 2000
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_c' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 100000
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_c' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_index_stats set stat_value = 1000
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_e' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 100000
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_e' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_index_stats set stat_value = 100
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_f' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 100000
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name = 'idx_f' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_table_stats set n_rows = 100000
+where database_name = 'index_intersect_ext' and table_name = 't';
+flush table t;
+select table_name, n_rows from mysql.innodb_table_stats 
+where database_name = 'index_intersect_ext' and table_name = 't';
+table_name	n_rows
+t	100000
+select table_name, index_name, stat_name, stat_value
+from mysql.innodb_index_stats 
+where database_name = 'index_intersect_ext' and table_name = 't' and
+index_name in ('idx_a', 'idx_b', 'idx_c', 'idx_e', 'idx_f');
+table_name	index_name	stat_name	stat_value
+t	idx_a	n_diff_pfx01	1000
+t	idx_a	n_diff_pfx02	100000
+t	idx_a	n_leaf_pages	90
+t	idx_a	size	161
+t	idx_b	n_diff_pfx01	500
+t	idx_b	n_diff_pfx02	100000
+t	idx_b	n_leaf_pages	90
+t	idx_b	size	161
+t	idx_c	n_diff_pfx01	2000
+t	idx_c	n_diff_pfx02	100000
+t	idx_c	n_leaf_pages	90
+t	idx_c	size	161
+t	idx_e	n_diff_pfx01	1000
+t	idx_e	n_diff_pfx02	100000
+t	idx_e	n_leaf_pages	90
+t	idx_e	size	161
+t	idx_f	n_diff_pfx01	100
+t	idx_f	n_diff_pfx02	100000
+t	idx_f	n_leaf_pages	84
+t	idx_f	size	97
+create table ta1 (pk int primary key auto_increment, a int) engine=myisam;
+insert into ta1(a) select a mod 1000 from t1K order by rand(31);
+create table tc1 (pk int primary key auto_increment, a int) engine=myisam;
+insert into tc1(a) select a mod 250 from t1K order by rand(37);
+create table th1 (pk int primary key auto_increment, a int) engine=myisam;
+insert into th1(a) select a mod 100 from t1K order by rand(41);
+create table te1 (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into te1(a) select a mod 1000 from t1K order by rand(43);
+create table t1(
+a1 int primary key,
+c1 int,
+h1 int,
+e1 char(5),
+c1i int,
+filler1 char(255) default 'www'
+) engine=innodb, stats_persistent=1;
+insert into t1(a1,c1,h1,e1)
+select ta1.a, tc1.a, th1.a, te1.a
+from ta1, tc1, th1, te1
+where ta1.pk = tc1.pk and ta1.pk = th1.pk and ta1.pk = te1.pk;
+create index idx_h1 on t1(h1);
+analyze table t1;
+Table	Op	Msg_type	Msg_text
+index_intersect_ext.t1	analyze	status	OK
+select count(*) from t1;
+count(*)
+1000
+select count(distinct a1) from t1;
+count(distinct a1)
+1000
+select count(distinct c1) from t1;
+count(distinct c1)
+250
+select count(distinct h1) from t1;
+count(distinct h1)
+100
+select count(distinct e1) from t1;
+count(distinct e1)
+1000
+# for test stability manually set statistical values for t1/idx_* must
+# correspond to the result values returned by the select queries above
+update mysql.innodb_index_stats set stat_value = 1000
+where database_name = 'index_intersect_ext' and table_name = 't1' and
+index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 100
+where database_name = 'index_intersect_ext' and table_name = 't1' and
+index_name = 'idx_h1' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 1000
+where database_name = 'index_intersect_ext' and table_name = 't1' and
+index_name = 'idx_h1' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_table_stats set n_rows = 1000
+where database_name = 'index_intersect_ext' and table_name = 't1';
+flush table t1;
+select table_name, n_rows from mysql.innodb_table_stats 
+where database_name = 'index_intersect_ext' and table_name = 't1';
+table_name	n_rows
+t1	1000
+select table_name, index_name, stat_name, stat_value
+from mysql.innodb_index_stats 
+where database_name = 'index_intersect_ext' and table_name = 't1' and
+index_name in ('PRIMARY', 'idx_h1');
+table_name	index_name	stat_name	stat_value
+t1	PRIMARY	n_diff_pfx01	1000
+t1	PRIMARY	n_leaf_pages	27
+t1	PRIMARY	size	28
+t1	idx_h1	n_diff_pfx01	100
+t1	idx_h1	n_diff_pfx02	1000
+t1	idx_h1	n_leaf_pages	1
+t1	idx_h1	size	1
+create table t1i(
+a1 int primary key,
+c1 int,
+h1 int,
+e1 char(5),
+c1i int not null,
+filler1 char(255) default 'www'
+) engine=innodb, stats_persistent=1;
+insert into t1i(a1,c1,h1,e1,c1i)
+select ta1.a, tc1.a, th1.a, te1.a, tc1.a
+from ta1, tc1, th1, te1
+where ta1.pk = tc1.pk and ta1.pk = th1.pk and ta1.pk = te1.pk;
+drop table ta1,tc1,th1,te1;
+create index idx_h1 on t1i(h1);
+create index idx_c1i on t1i(c1i);
+analyze table t1i;
+Table	Op	Msg_type	Msg_text
+index_intersect_ext.t1i	analyze	status	OK
+update mysql.innodb_index_stats set stat_value = 1000
+where database_name = 'index_intersect_ext' and table_name = 't1i' and
+index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 100
+where database_name = 'index_intersect_ext' and table_name = 't1i' and
+index_name = 'idx_h1' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 1000
+where database_name = 'index_intersect_ext' and table_name = 't1i' and
+index_name = 'idx_h1' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_index_stats set stat_value = 250
+where database_name = 'index_intersect_ext' and table_name = 't1i' and
+index_name = 'idx_c1i' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 1000
+where database_name = 'index_intersect_ext' and table_name = 't1i' and
+index_name = 'idx_c1i' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_table_stats set n_rows = 1000
+where database_name = 'index_intersect_ext' and table_name = 't1i';
+flush table t1i;
+select table_name, n_rows from mysql.innodb_table_stats 
+where database_name = 'index_intersect_ext' and table_name = 't1i';
+table_name	n_rows
+t1i	1000
+select table_name, index_name, stat_name, stat_value
+from mysql.innodb_index_stats 
+where database_name = 'index_intersect_ext' and table_name = 't1i' and
+index_name in ('idx_h1');
+table_name	index_name	stat_name	stat_value
+t1i	idx_h1	n_diff_pfx01	100
+t1i	idx_h1	n_diff_pfx02	1000
+t1i	idx_h1	n_leaf_pages	1
+t1i	idx_h1	size	1
+select table_name, index_name, stat_name, stat_value
+from mysql.innodb_index_stats 
+where database_name = 'index_intersect_ext' and table_name = 't1i' and
+index_name in ('PRIMARY', 'idx_c1i');
+table_name	index_name	stat_name	stat_value
+t1i	PRIMARY	n_diff_pfx01	1000
+t1i	PRIMARY	n_leaf_pages	27
+t1i	PRIMARY	size	28
+t1i	idx_c1i	n_diff_pfx01	250
+t1i	idx_c1i	n_diff_pfx02	1000
+t1i	idx_c1i	n_leaf_pages	1
+t1i	idx_c1i	size	1
+create table t2K as 
+select r1.a + 1000*r2.a as a from t1K as r1, (select a from t10 where a < 2) as r2;
+create table tc2 (pk int primary key auto_increment, a int) engine=myisam;
+insert into tc2(a) select a mod 2000 from t2K order by rand(47);
+create table tb2 (pk int primary key auto_increment, a int) engine=myisam;
+insert into tb2(a) select a mod 250 from t2K order by rand(53);
+create table th2 (pk int primary key auto_increment, a int) engine=myisam;
+insert into th2(a) select a mod 200 from t2K order by rand(59);
+create table tf2 (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into tf2(a) select a mod 1000 from t2K order by rand(61);
+create table t2(
+c2 int primary key,
+b2 int,
+h2 int,
+f2 char(5),
+filler2 char(255) default 'uuu'
+) engine=innodb, stats_persistent=1;
+insert into t2(c2,b2,h2,f2)
+select tc2.a, tb2.a, th2.a, tf2.a
+from tc2, tb2, th2, tf2
+where tc2.pk = tb2.pk and tc2.pk = th2.pk and tc2.pk = tf2.pk;
+drop table tc2,tb2,th2,tf2;
+create index idx_h2 on t2(h2);
+analyze table t2;
+Table	Op	Msg_type	Msg_text
+index_intersect_ext.t2	analyze	status	OK
+select count(*) from t2;
+count(*)
+2000
+select count(distinct c2) from t2;
+count(distinct c2)
+2000
+select count(distinct b2) from t2;
+count(distinct b2)
+250
+select count(distinct h2) from t2;
+count(distinct h2)
+200
+select count(distinct f2) from t2;
+count(distinct f2)
+1000
+# for test stability manually set statistical values for t2/idx_* must
+# correspond to the result values returned by the select queries above
+update mysql.innodb_index_stats set stat_value = 2000
+where database_name = 'index_intersect_ext' and table_name = 't2' and
+index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 200
+where database_name = 'index_intersect_ext' and table_name = 't2' and
+index_name = 'idx_h2' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 2000
+where database_name = 'index_intersect_ext' and table_name = 't2' and
+index_name = 'idx_h2' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_table_stats set n_rows = 2000
+where database_name = 'index_intersect_ext' and table_name = 't2';
+flush table t2;
+select table_name, n_rows from mysql.innodb_table_stats 
+where database_name = 'index_intersect_ext' and table_name = 't2';
+table_name	n_rows
+t2	2000
+select table_name, index_name, stat_name, stat_value
+from mysql.innodb_index_stats 
+where database_name = 'index_intersect_ext' and table_name = 't2' and
+index_name in ('PRIMARY', 'idx_h2');
+table_name	index_name	stat_name	stat_value
+t2	PRIMARY	n_diff_pfx01	2000
+t2	PRIMARY	n_leaf_pages	53
+t2	PRIMARY	size	97
+t2	idx_h2	n_diff_pfx01	200
+t2	idx_h2	n_diff_pfx02	2000
+t2	idx_h2	n_leaf_pages	2
+t2	idx_h2	size	3
+create table t500 as select a from t1K where a < 500;
+create table tb3 (pk int primary key auto_increment, a int) engine=myisam;
+insert into tb3(a) select a mod 500 from t500 order by rand(67);
+create table ta3 (pk int primary key auto_increment, a int) engine=myisam;
+insert into ta3(a) select a mod 100 from t500 order by rand(71);
+create table th3 (pk int primary key auto_increment, a int) engine=myisam;
+insert into th3(a) select a mod 100 from t500 order by rand(73);
+create table tf3 (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into tf3(a) select a mod 500 from t500 order by rand(79);
+create table t3(
+b3 int primary key,
+a3 int,
+h3 int,
+f3 char(5),
+filler3 char(255) default 'vvv'
+) engine=innodb, stats_persistent=1;
+insert into t3(b3,a3,h3,f3)
+select tb3.a, ta3.a, th3.a, tf3.a
+from tb3, ta3, th3, tf3
+where tb3.pk = ta3.pk and tb3.pk = th3.pk and tb3.pk = tf3.pk;
+drop table tb3,ta3,th3,tf3;
+create index idx_h3 on t3(h3);
+analyze table t3;
+Table	Op	Msg_type	Msg_text
+index_intersect_ext.t3	analyze	status	OK
+select count(*) from t3;
+count(*)
+500
+select count(distinct b3) from t3;
+count(distinct b3)
+500
+select count(distinct a3) from t3;
+count(distinct a3)
+100
+select count(distinct h3) from t3;
+count(distinct h3)
+100
+select count(distinct f3) from t3;
+count(distinct f3)
+500
+# for test stability manually set statistical values for t3/idx_* must
+# correspond to the result values returned by the select queries above
+update mysql.innodb_index_stats set stat_value = 100
+where database_name = 'index_intersect_ext' and table_name = 't3' and
+index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 100
+where database_name = 'index_intersect_ext' and table_name = 't3' and
+index_name = 'idx_h3' and stat_name = 'n_diff_pfx01';
+update mysql.innodb_index_stats set stat_value = 500
+where database_name = 'index_intersect_ext' and table_name = 't3' and
+index_name = 'idx_h3' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_table_stats set n_rows = 500
+where database_name = 'index_intersect_ext' and table_name = 't3';
+flush table t3;
+select table_name, n_rows from mysql.innodb_table_stats 
+where database_name = 'index_intersect_ext' and table_name = 't3';
+table_name	n_rows
+t3	500
+select table_name, index_name, stat_name, stat_value
+from mysql.innodb_index_stats 
+where database_name = 'index_intersect_ext' and table_name = 't3' and
+index_name in ('PRIMARY', 'idx_h3');
+table_name	index_name	stat_name	stat_value
+t3	PRIMARY	n_diff_pfx01	100
+t3	PRIMARY	n_leaf_pages	16
+t3	PRIMARY	size	17
+t3	idx_h3	n_diff_pfx01	100
+t3	idx_h3	n_diff_pfx02	500
+t3	idx_h3	n_leaf_pages	1
+t3	idx_h3	size	1
+# 1.1 index intersect: range_scan, subquery scan using foreign key
+explain select avg(d) from t
+where c between 0 and 99 and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	400	100.00	Using sort_intersection(idx_c,idx_a); Using where
+2	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	80	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`c` between 0 and 99) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select avg(d) from t
+where c between 0 and 99 and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+avg(d)
+601.4360
+# check with index scan
+select avg(d) from t use index (idx_a)
+where c between 0 and 99 and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+avg(d)
+601.4360
+explain select a,b,c,d,e,f from t
+where c between 0 and 19 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	20	100.00	Using sort_intersection(idx_c,idx_a); Using where
+2	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	20	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`c` between 0 and 19) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 6 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select a,b,c,d,e,f from t
+where c between 0 and 19 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+a	b	c	d	e	f
+902	83	0	902	2153	9605
+966	286	3	966	4933	3907
+353	445	9	353	8936	6138
+615	150	2	615	3692	7822
+986	314	17	986	2134	9138
+253	77	17	253	3449	1219
+708	54	1	708	7107	4297
+893	225	11	893	3959	5191
+902	394	3	902	6735	7813
+902	1	18	902	7943	7033
+473	122	11	473	8528	800
+998	128	18	998	4104	2179
+473	329	0	473	2511	4239
+284	138	15	284	5936	4968
+530	118	6	530	8261	6379
+490	190	19	490	1986	894
+530	266	16	530	5776	6264
+418	46	19	418	3322	6390
+explain select sum(d) from t
+where c between 0 and 19 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	20	100.00	Using sort_intersection(idx_c,idx_a); Using where
+2	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	20	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select sum(`index_intersect_ext`.`t`.`d`) AS `sum(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`c` between 0 and 19) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 6 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select sum(d) from t
+where c between 0 and 19 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+sum(d)
+11676
+# check with index scan
+select sum(d) from t use index (idx_a)
+where c between 0 and 19 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+sum(d)
+11676
+# 1.2 index intersect: subquery scan using foreign key, range scan
+explain select avg(d) from t
+where c between 0 and 99 and
+a in (select a1 from t1 where h1 between 0 and 3 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_a,idx_c	5,5	NULL	200	100.00	Using sort_intersection(idx_a,idx_c); Using where
+2	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	40	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`c` between 0 and 99) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 3) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select avg(d) from t
+where c between 0 and 99 and
+a in (select a1 from t1 where h1 between 0 and 3 group by a1);
+avg(d)
+537.8950
+# check with index scan
+select avg(d) from t use index (idx_a)
+where c between 0 and 99 and
+a in (select a1 from t1 where h1 between 0 and 3 group by a1);
+avg(d)
+537.8950
+explain select a,b,c,d,e,f from t
+where c between 0 and 39 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	40	100.00	Using sort_intersection(idx_c,idx_a); Using where
+2	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	20	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`c` between 0 and 39) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 6 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select a,b,c,d,e,f from t
+where c between 0 and 39 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+a	b	c	d	e	f
+902	83	0	902	2153	9605
+966	286	3	966	4933	3907
+353	445	9	353	8936	6138
+615	150	2	615	3692	7822
+986	314	17	986	2134	9138
+253	77	17	253	3449	1219
+812	227	35	812	2371	8654
+708	54	1	708	7107	4297
+893	225	11	893	3959	5191
+708	68	36	708	1428	4257
+966	402	39	966	9277	2302
+893	390	36	893	1291	4762
+902	394	3	902	6735	7813
+902	1	18	902	7943	7033
+473	122	11	473	8528	800
+530	224	38	530	7173	3990
+998	128	18	998	4104	2179
+986	63	27	986	7289	6333
+242	206	25	242	5553	8920
+473	329	0	473	2511	4239
+812	375	23	812	6351	7354
+708	14	26	708	9819	877
+353	208	28	353	7494	194
+284	138	15	284	5936	4968
+353	344	37	353	5033	7092
+530	118	6	530	8261	6379
+986	442	23	986	1420	1892
+242	466	28	242	899	9024
+490	190	19	490	1986	894
+530	266	16	530	5776	6264
+418	46	19	418	3322	6390
+844	165	22	844	8731	7426
+explain select sum(d) from t
+where c between 0 and 39 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	40	100.00	Using sort_intersection(idx_c,idx_a); Using where
+2	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	20	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select sum(`index_intersect_ext`.`t`.`d`) AS `sum(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`c` between 0 and 39) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 6 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select sum(d) from t
+where c between 0 and 39 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+sum(d)
+21111
+# check with index scan
+select sum(d) from t use index (idx_a)
+where c between 0 and 39 and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+sum(d)
+21111
+# 1.3 index intersect: range_scan, subquery scan using non-foreign key
+explain select avg(d) from t
+where b between 0 and 16 and
+c in (select c1 from t1 where h1 between 0 and 8 group by c1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_b,idx_c	idx_b,idx_c	5,5	NULL	151	99.80	Using sort_intersection(idx_b,idx_c); Using where
+2	SUBQUERY	t1	NULL	ALL	idx_h1	NULL	NULL	NULL	1000	9.00	Using where; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 16) and <in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`c1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 8) group by `index_intersect_ext`.`t1`.`c1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c1`))))))
+select avg(d) from t
+where b between 0 and 16 and
+c in (select c1 from t1 where h1 between 0 and 8 group by c1);
+avg(d)
+476.8000
+# check with index scan
+select avg(d) from t use index (idx_b)
+where b between 0 and 16 and
+c in (select c1 from t1 where h1 between 0 and 9 group by c1);
+avg(d)
+476.9750
+explain select a,b,c,d,e,f from t
+where b between 0 and 5 and
+c in (select c1 from t1 where h1 between 4 and 7 group by c1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_b,idx_c	idx_b,idx_c	5,5	NULL	23	98.29	Using sort_intersection(idx_b,idx_c); Using where
+2	SUBQUERY	t1	NULL	ALL	idx_h1	NULL	NULL	NULL	1000	4.00	Using where; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 5) and <in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`c1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 4 and 7) group by `index_intersect_ext`.`t1`.`c1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c1`))))))
+select a,b,c,d,e,f from t
+where b between 0 and 5 and
+c in (select c1 from t1 where h1 between 4 and 7 group by c1);
+a	b	c	d	e	f
+95	1	154	95	6346	1357
+149	0	79	149	3116	6042
+568	3	13	568	6454	2349
+619	4	149	619	6792	6207
+570	4	6	570	9213	9782
+724	0	63	724	3434	2717
+876	4	43	876	290	7328
+459	1	161	459	1612	7216
+576	1	196	576	2378	4428
+537	0	33	537	9143	167
+278	1	161	278	9668	9452
+119	0	43	119	9427	809
+463	4	149	463	8258	3483
+931	5	6	931	7021	3970
+348	1	225	348	8123	6503
+364	1	154	364	5295	1202
+475	2	63	475	5065	2697
+666	5	6	666	318	7014
+211	2	225	211	5642	8996
+304	5	0	304	4507	7053
+372	3	87	372	1942	6993
+548	0	23	548	6461	9068
+explain select sum(d) from t
+where b between 0 and 5 and
+c in (select c1 from t1 where h1 between 4 and 7 group by c1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_b,idx_c	idx_b,idx_c	5,5	NULL	24	100.00	Using sort_intersection(idx_b,idx_c); Using where
+2	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	40	100.00	Using index condition; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select sum(`index_intersect_ext`.`t`.`d`) AS `sum(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 5) and <in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`c1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 4 and 7) group by `index_intersect_ext`.`t1`.`c1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c1`))))))
+select sum(d) from t
+where b between 0 and 5 and
+c in (select c1 from t1 where h1 between 4 and 7 group by c1);
+sum(d)
+10252
+# check with index scan
+select sum(d) from t use index (idx_b)
+where b between 0 and 5 and
+c in (select c1 from t1 where h1 between 4 and 7 group by c1);
+sum(d)
+10252
+# 1.4 index intersect: subquery scan using non-foreign key, range scan
+explain select avg(d) from t
+where b between 0 and 19 and
+c in (select c1 from t1 where h1 between 5 and 9 group by c1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_b,idx_c	idx_c,idx_b	5,5	NULL	100	100.00	Using sort_intersection(idx_c,idx_b); Using where
+2	SUBQUERY	t1	NULL	ALL	idx_h1	NULL	NULL	NULL	1000	5.00	Using where; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 19) and <in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`c1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 5 and 9) group by `index_intersect_ext`.`t1`.`c1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c1`))))))
+select avg(d) from t
+where b between 0 and 19 and
+c in (select c1 from t1 where h1 between 5 and 9 group by c1);
+avg(d)
+526.4063
+# check with index scan
+select avg(d) from t use index (idx_b)
+where b between 0 and 19 and
+c in (select c1 from t1 where h1 between 5 and 9 group by c1);
+avg(d)
+526.4063
+explain select a,b,c,d,e,f from t
+where b between 0 and 7 and
+c in (select c1 from t1 where h1 between 5 and 6 group by c1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_b,idx_c	idx_c,idx_b	5,5	NULL	16	100.00	Using sort_intersection(idx_c,idx_b); Using where
+2	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	20	100.00	Using index condition; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 7) and <in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`c1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 5 and 6) group by `index_intersect_ext`.`t1`.`c1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c1`))))))
+select a,b,c,d,e,f from t
+where b between 0 and 7 and
+c in (select c1 from t1 where h1 between 5 and 6 group by c1);
+a	b	c	d	e	f
+95	1	154	95	6346	1357
+149	0	79	149	3116	6042
+829	6	119	829	3029	9536
+491	7	92	491	7755	717
+576	1	196	576	2378	4428
+537	0	33	537	9143	167
+364	1	154	364	5295	1202
+304	5	0	304	4507	7053
+769	7	34	769	1417	4782
+548	0	23	548	6461	9068
+579	7	195	579	933	4603
+explain select sum(d) from t
+where b between 0 and 7 and
+c in (select c1 from t1 where h1 between 5 and 6 group by c1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_b,idx_c	idx_c,idx_b	5,5	NULL	16	100.00	Using sort_intersection(idx_c,idx_b); Using where
+2	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	20	100.00	Using index condition; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select sum(`index_intersect_ext`.`t`.`d`) AS `sum(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 7) and <in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`c1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 5 and 6) group by `index_intersect_ext`.`t1`.`c1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c1`))))))
+select sum(d) from t
+where b between 0 and 7 and
+c in (select c1 from t1 where h1 between 5 and 6 group by c1);
+sum(d)
+5241
+# check with index scan
+select sum(d) from t use index (idx_b)
+where b between 0 and 7 and
+c in (select c1 from t1 where h1 between 5 and 6 group by c1);
+sum(d)
+5241
+# 1.5 no index intersect: range_scan only as idx_e is partial, will use
+#     index intersect: range_scan, subquery scan using non-foreign key
+#     with recheck of IN predicate in the next version
+explain select avg(d) from t
+where b between 0 and 19 and
+e in (select e1 from t1 where h1 between 5 and 9 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	range	idx_b	idx_b	5	NULL	4000	100.00	Using index condition; Using where; Using MRR
+2	SUBQUERY	t1	NULL	ALL	idx_h1	NULL	NULL	NULL	1000	5.00	Using where; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 19) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 5 and 9) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select avg(d) from t
+where b between 0 and 19 and
+e in (select e1 from t1 where h1 between 5 and 9 group by e1);
+avg(d)
+489.2400
+# check with index scan
+select avg(d) from t use index (idx_b)
+where b between 0 and 19 and
+e in (select e1 from t1 where h1 between 5 and 9 group by e1);
+avg(d)
+489.2400
+explain select a,b,c,d,e,f from t
+where b between 0 and 7 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	range	idx_b	idx_b	5	NULL	1600	100.00	Using index condition; Using where; Using MRR
+2	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	20	100.00	Using index condition; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 7) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 7 and 8) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select a,b,c,d,e,f from t
+where b between 0 and 7 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+a	b	c	d	e	f
+548	5	386	548	407	1340
+120	5	157	120	526	3525
+180	7	1819	180	888	2049
+71	1	853	71	975	7751
+explain select sum(d) from t
+where b between 0 and 7 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	range	idx_b	idx_b	5	NULL	1600	100.00	Using index condition; Using where; Using MRR
+2	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	20	100.00	Using index condition; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select sum(`index_intersect_ext`.`t`.`d`) AS `sum(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 7) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 7 and 8) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select sum(d) from t
+where b between 0 and 7 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+sum(d)
+919
+# check with index scan
+select sum(d) from t use index (idx_b)
+where b between 0 and 7 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+sum(d)
+919
+# 1.6 no index intersect: range_scan only as idx_e is partial, will use
+#     index intersect: subquery scan using non-foreign key, range scan
+#     with recheck of IN predicate in the next version
+explain select avg(d) from t
+where b between 0 and 19 and
+e in (select e1 from t1 where h1 between 8 and 9 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	range	idx_b	idx_b	5	NULL	4000	100.00	Using index condition; Using where; Using MRR
+2	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	20	100.00	Using index condition; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 19) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 8 and 9) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select avg(d) from t
+where b between 0 and 19 and
+e in (select e1 from t1 where h1 between 8 and 9 group by e1);
+avg(d)
+414.0909
+# check with index scan
+select avg(d) from t use index (idx_b)
+where b between 0 and 19 and
+e in (select e1 from t1 where h1 between 8 and 9 group by e1);
+avg(d)
+414.0909
+explain select a,b,c,d,e,f from t
+where b between 0 and 9 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	range	idx_b	idx_b	5	NULL	2000	100.00	Using index condition; Using where; Using MRR
+2	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	20	100.00	Using index condition; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 9) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 7 and 8) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select a,b,c,d,e,f from t
+where b between 0 and 9 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+a	b	c	d	e	f
+548	5	386	548	407	1340
+120	5	157	120	526	3525
+180	7	1819	180	888	2049
+71	1	853	71	975	7751
+explain select sum(d) from t
+where b between 0 and 9 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	range	idx_b	idx_b	5	NULL	2000	100.00	Using index condition; Using where; Using MRR
+2	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	20	100.00	Using index condition; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select sum(`index_intersect_ext`.`t`.`d`) AS `sum(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 9) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 7 and 8) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select sum(d) from t
+where b between 0 and 9 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+sum(d)
+919
+# check with index scan
+select sum(d) from t use index (idx_b)
+where b between 0 and 9 and
+e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+sum(d)
+919
+# 1.7 index intersect: range_scan, subquery scan using foreign key
+currently with forced materialization of subquery 
+explain select avg(d) from t
+where b between 0 and 19 and
+c in (select c1i from t1i where h1 between 0 and 9 group by c1i);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_b,idx_c	idx_b,idx_c	5,5	NULL	200	100.00	Using sort_intersection(idx_b,idx_c); Using where
+2	SUBQUERY	t1i	NULL	index	idx_h1,idx_c1i	idx_c1i	4	NULL	1000	10.00	Using where; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where ((`index_intersect_ext`.`t`.`b` between 0 and 19) and <in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t1i`.`c1i` from `index_intersect_ext`.`t1i` where (`index_intersect_ext`.`t1i`.`h1` between 0 and 9) group by `index_intersect_ext`.`t1i`.`c1i` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c1i`))))))
+select avg(d) from t
+where b between 0 and 19 and
+c in (select c1i from t1i where h1 between 0 and 9 group by c1i);
+avg(d)
+498.5753
+# check with index scan
+select avg(d) from t use index (idx_c)
+where b between 0 and 19 and
+c in (select c1i from t1i where h1 between 0 and 9 group by c1i);
+avg(d)
+498.5753
+# 2.1 index intersect: 2 subquery scans using foreign keys
+explain select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	160	100.00	Using sort_intersection(idx_c,idx_a)
+3	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	80	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	40	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 3) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+avg(d)
+560.6835
+# check with table scan
+select avg(d) from t use index ()
+where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+avg(d)
+560.6835
+explain select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 0 and 1 group by c2) and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	20	100.00	Using sort_intersection(idx_c,idx_a)
+3	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	20	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	20	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 1) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 6 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 0 and 1 group by c2) and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+a	b	c	d	e	f
+708	240	1422	708	566	2516
+158	36	1718	158	9521	5537
+708	164	795	708	2718	4846
+418	80	1549	418	3301	5046
+473	49	1214	473	6967	2260
+158	268	1214	158	2275	5561
+158	164	1422	158	2153	1206
+284	286	107	284	837	1366
+998	436	264	998	3158	9910
+817	150	1799	817	6936	5039
+708	159	1558	708	6518	168
+893	78	216	893	863	5131
+490	119	294	490	9836	8364
+302	485	1642	302	2733	4844
+966	354	170	966	1192	3037
+158	40	1422	158	3452	470
+242	366	1322	242	5454	4326
+902	66	1422	902	8257	2945
+844	338	1322	844	1493	3597
+158	329	264	158	1339	7292
+708	297	1558	708	9727	6314
+explain select sum(d) from t
+where c in (select c2 from t2 where h2 between 0 and 1 group by c2) and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	20	100.00	Using sort_intersection(idx_c,idx_a)
+3	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	20	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	20	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select sum(`index_intersect_ext`.`t`.`d`) AS `sum(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 1) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 6 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select sum(d) from t
+where c in (select c2 from t2 where h2 between 0 and 1 group by c2) and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+sum(d)
+11251
+# check with table scan
+select sum(d) from t use index ()
+where c in (select c2 from t2 where h2 between 0 and 1 group by c2) and
+a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+sum(d)
+11251
+# 2.2 no index intersect: table scan as idx_e is partial, will use
+#     index intersect: 2 subquery scans on foreign and non-foreign keys
+#     with recheck of IN predicate in the next version
+explain select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	ALL	idx_c	NULL	NULL	NULL	100000	100.00	Using where
+3	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	30	100.00	Using index condition; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	40	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 3) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 2) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+avg(d)
+701.3333
+# check with table scan
+select avg(d) from t use index ()
+where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+avg(d)
+701.3333
+explain select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 2 and 3 group by c2) and
+e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	ALL	idx_c	NULL	NULL	NULL	100000	100.00	Using where
+3	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	30	100.00	Using index condition; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	20	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 2 and 3) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 2) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 2 and 3 group by c2) and
+e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+a	b	c	d	e	f
+702	355	265	702	524	7443
+730	280	1113	730	426	4444
+explain select sum(d) from t
+where c in (select c2 from t2 where h2 between 2 and 3 group by c2) and
+e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	ALL	idx_c	NULL	NULL	NULL	100000	100.00	Using where
+3	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	30	100.00	Using index condition; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	20	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select sum(`index_intersect_ext`.`t`.`d`) AS `sum(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 2 and 3) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 2) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select sum(d) from t
+where c in (select c2 from t2 where h2 between 2 and 3 group by c2) and
+e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+sum(d)
+1432
+# check with table scan
+select sum(d) from t use index ()
+where c in (select c2 from t2 where h2 between 2 and 3 group by c2) and
+e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+sum(d)
+1432
+# 2.3 no index intersect: table scan as idx_e, idx_f are partial, will
+#     use index intersect: 2 subquery scans on non-foreign keys
+#     with recheck of both IN predicates
+explain select avg(d) from t
+where f in (select f2 from t2 where h2 between 0 and 3 group by f2) and
+e in (select e1 from t1 where h1 between 8 and 10 group by e1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	ALL	NULL	NULL	NULL	NULL	100000	100.00	Using where
+3	SUBQUERY	t1	NULL	range	idx_h1	idx_h1	5	NULL	30	100.00	Using index condition; Using temporary
+2	SUBQUERY	t2	NULL	range	idx_h2	idx_h2	5	NULL	40	100.00	Using index condition; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`f`,`index_intersect_ext`.`t`.`f` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`f2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 3) group by `index_intersect_ext`.`t2`.`f2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`f` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`f` = `<materialized_subquery>`.`f2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`e`,`index_intersect_ext`.`t`.`e` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`e1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 8 and 10) group by `index_intersect_ext`.`t1`.`e1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`e` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`e` = `<materialized_subquery>`.`e1`))))))
+select avg(d) from t
+where f in (select f2 from t2 where h2 between 0 and 3 group by f2) and
+e in (select e1 from t1 where h1 between 8 and 10 group by e1);
+avg(d)
+409.0000
+# check with table scan
+select avg(d) from t use index()
+where f in (select f2 from t2 where h2 between 0 and 3 group by f2) and
+e in (select e1 from t1 where h1 between 8 and 10 group by e1);
+avg(d)
+409.0000
+# 3.1 index intersect: 3 subquery scans on foreign keys
+explain select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+b in (select b3 from t3 where h3 between 0 and 10 group by b3);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_b,idx_c	idx_c,idx_a,idx_b	5,5,5	NULL	88	100.00	Using sort_intersection(idx_c,idx_a,idx_b)
+4	SUBQUERY	t3	NULL	range	PRIMARY,idx_h3	idx_h3	5	NULL	55	100.00	Using where; Using index; Using temporary
+3	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	100	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	160	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 15) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 9) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`b`,`index_intersect_ext`.`t`.`b` in ( <materialize> (/* select#4 */ select `index_intersect_ext`.`t3`.`b3` from `index_intersect_ext`.`t3` where (`index_intersect_ext`.`t3`.`h3` between 0 and 10) group by `index_intersect_ext`.`t3`.`b3` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`b` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`b` = `<materialized_subquery>`.`b3`))))))
+select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+b in (select b3 from t3 where h3 between 0 and 10 group by b3);
+avg(d)
+557.6632
+# check with table scan
+select avg(d) from t use index ()
+where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+b in (select b3 from t3 where h3 between 0 and 10 group by b3);
+avg(d)
+557.6632
+explain select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_b,idx_c	idx_c,idx_a,idx_b	5,5,5	NULL	46	98.29	Using sort_intersection(idx_c,idx_a,idx_b)
+4	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	80	100.00	Using where; Using index; Using temporary
+3	SUBQUERY	t3	NULL	range	PRIMARY,idx_h3	idx_h3	5	NULL	45	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	130	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 12) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`b`,`index_intersect_ext`.`t`.`b` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t3`.`b3` from `index_intersect_ext`.`t3` where (`index_intersect_ext`.`t3`.`h3` between 0 and 8) group by `index_intersect_ext`.`t3`.`b3` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`b` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`b` = `<materialized_subquery>`.`b3`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#4 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+a	b	c	d	e	f
+883	307	122	883	8655	3196
+752	65	1984	752	3916	3467
+844	84	1930	844	6467	9368
+453	221	18	453	7880	6317
+542	468	1483	542	3176	6905
+942	112	795	942	83	3079
+978	151	1163	978	8034	725
+634	468	265	634	3990	3656
+295	260	388	295	7164	5335
+984	129	264	984	5557	6104
+242	221	1547	242	9193	7320
+658	307	18	658	7501	1581
+172	65	375	172	5946	603
+141	283	977	141	8056	1570
+893	193	1362	893	5333	5585
+804	151	1600	804	587	402
+454	223	903	454	5647	5988
+575	112	1600	575	6343	905
+358	141	1892	358	3844	7572
+346	141	444	346	7853	3752
+570	0	1642	570	482	830
+284	61	823	284	1051	739
+575	97	1433	575	7006	325
+707	223	1761	707	4014	9717
+810	137	1037	810	3634	1721
+545	398	404	545	20	7717
+637	398	823	637	2890	698
+707	382	1737	707	5051	9424
+618	151	1642	618	8998	2313
+960	223	977	960	6860	8359
+542	480	838	542	9340	200
+453	370	198	453	9309	7737
+615	61	388	615	6734	5785
+242	62	354	242	9065	7916
+966	354	170	966	1192	3037
+601	151	1826	601	6539	7618
+978	168	1610	978	1863	1084
+333	168	1130	333	6242	8505
+455	12	986	455	9526	9311
+883	97	1610	883	7218	9745
+708	297	1558	708	9727	6314
+289	168	795	289	9623	1556
+explain select sum(d) from t
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_b,idx_c	idx_c,idx_a,idx_b	5,5,5	NULL	46	98.29	Using sort_intersection(idx_c,idx_a,idx_b)
+4	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	80	100.00	Using where; Using index; Using temporary
+3	SUBQUERY	t3	NULL	range	PRIMARY,idx_h3	idx_h3	5	NULL	45	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	130	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select sum(`index_intersect_ext`.`t`.`d`) AS `sum(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 12) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`b`,`index_intersect_ext`.`t`.`b` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t3`.`b3` from `index_intersect_ext`.`t3` where (`index_intersect_ext`.`t3`.`h3` between 0 and 8) group by `index_intersect_ext`.`t3`.`b3` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`b` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`b` = `<materialized_subquery>`.`b3`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#4 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select sum(d) from t
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+sum(d)
+25428
+# check with table scan
+select sum(d) from t use index ()
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+sum(d)
+25428
+# 3.2 index intersect: 2 subquery scans on foreign keys
+#     as idx_f is partial, will use 
+#     index intersect: 3 subquery scans on foreign and non-foreign keys
+#     with recheck of IN predicate
+explain select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+f in (select f3 from t3 where h3 between 0 and 3 group by f3);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	800	100.00	Using sort_intersection(idx_c,idx_a); Using where
+4	SUBQUERY	t3	NULL	range	idx_h3	idx_h3	5	NULL	20	100.00	Using index condition; Using temporary
+3	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	100	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	160	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 15) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 9) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`f`,`index_intersect_ext`.`t`.`f` in ( <materialize> (/* select#4 */ select `index_intersect_ext`.`t3`.`f3` from `index_intersect_ext`.`t3` where (`index_intersect_ext`.`t3`.`h3` between 0 and 3) group by `index_intersect_ext`.`t3`.`f3` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`f` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`f` = `<materialized_subquery>`.`f3`))))))
+select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+f in (select f3 from t3 where h3 between 0 and 3 group by f3);
+avg(d)
+NULL
+# check with table scan
+select avg(d) from t use index ()
+where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+f in (select f3 from t3 where h3 between 0 and 3 group by f3);
+avg(d)
+NULL
+# 3.3 index intersect: 2 subquery scans on foreign keys, range scan
+explain select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 18 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+b between 0 and 99;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_b,idx_c	idx_c,idx_a,idx_b	5,5,5	NULL	186	99.65	Using sort_intersection(idx_c,idx_a,idx_b); Using where
+3	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	100	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	190	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 18) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 9) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))) and (`index_intersect_ext`.`t`.`b` between 0 and 99))
+select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 18 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+b between 0 and 99;
+avg(d)
+670.6959
+# check with index scan
+select avg(d) from t use index (idx_b)
+where c in (select c2 from t2 where h2 between 0 and 18 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+b between 0 and 99;
+avg(d)
+547.1602
+explain select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_b,idx_c	idx_c,idx_a,idx_b	5,5,5	NULL	46	98.29	Using sort_intersection(idx_c,idx_a,idx_b)
+4	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	80	100.00	Using where; Using index; Using temporary
+3	SUBQUERY	t3	NULL	range	PRIMARY,idx_h3	idx_h3	5	NULL	45	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	130	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 12) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`b`,`index_intersect_ext`.`t`.`b` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t3`.`b3` from `index_intersect_ext`.`t3` where (`index_intersect_ext`.`t3`.`h3` between 0 and 8) group by `index_intersect_ext`.`t3`.`b3` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`b` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`b` = `<materialized_subquery>`.`b3`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#4 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 7) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))))
+select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+a	b	c	d	e	f
+883	307	122	883	8655	3196
+752	65	1984	752	3916	3467
+844	84	1930	844	6467	9368
+453	221	18	453	7880	6317
+542	468	1483	542	3176	6905
+942	112	795	942	83	3079
+978	151	1163	978	8034	725
+634	468	265	634	3990	3656
+295	260	388	295	7164	5335
+984	129	264	984	5557	6104
+242	221	1547	242	9193	7320
+658	307	18	658	7501	1581
+172	65	375	172	5946	603
+141	283	977	141	8056	1570
+893	193	1362	893	5333	5585
+804	151	1600	804	587	402
+454	223	903	454	5647	5988
+575	112	1600	575	6343	905
+358	141	1892	358	3844	7572
+346	141	444	346	7853	3752
+570	0	1642	570	482	830
+284	61	823	284	1051	739
+575	97	1433	575	7006	325
+707	223	1761	707	4014	9717
+810	137	1037	810	3634	1721
+545	398	404	545	20	7717
+637	398	823	637	2890	698
+707	382	1737	707	5051	9424
+618	151	1642	618	8998	2313
+960	223	977	960	6860	8359
+542	480	838	542	9340	200
+453	370	198	453	9309	7737
+615	61	388	615	6734	5785
+242	62	354	242	9065	7916
+966	354	170	966	1192	3037
+601	151	1826	601	6539	7618
+978	168	1610	978	1863	1084
+333	168	1130	333	6242	8505
+455	12	986	455	9526	9311
+883	97	1610	883	7218	9745
+708	297	1558	708	9727	6314
+289	168	795	289	9623	1556
+explain select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 6 group by a1) and
+b between 0 and 49;
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_b,idx_c	idx_c,idx_a,idx_b	5,5,5	NULL	45	98.90	Using sort_intersection(idx_c,idx_a,idx_b); Using where
+3	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	70	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	130	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select `index_intersect_ext`.`t`.`a` AS `a`,`index_intersect_ext`.`t`.`b` AS `b`,`index_intersect_ext`.`t`.`c` AS `c`,`index_intersect_ext`.`t`.`d` AS `d`,`index_intersect_ext`.`t`.`e` AS `e`,`index_intersect_ext`.`t`.`f` AS `f` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 12) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 6) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))) and (`index_intersect_ext`.`t`.`b` between 0 and 49))
+select a,b,c,d,e,f from t
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 6 group by a1) and
+b between 0 and 49;
+a	b	c	d	e	f
+804	24	1565	804	3955	8059
+542	3	673	542	9578	412
+920	31	1087	920	4868	2441
+707	48	1799	707	9100	9060
+307	7	673	307	2633	3797
+353	25	1119	353	1669	7454
+637	10	1269	637	1894	7898
+165	39	1826	165	4960	990
+942	9	1318	942	3672	2709
+811	24	1037	811	9946	6286
+220	34	355	220	1129	6879
+956	7	1854	956	724	3487
+601	7	1579	601	3470	5786
+283	32	198	283	3496	2277
+752	39	1269	752	755	2421
+570	0	1642	570	482	830
+902	1	18	902	7943	7033
+455	15	479	455	4365	9543
+302	17	1579	302	4798	3710
+453	43	1130	453	8698	9632
+300	32	1088	300	8668	395
+752	33	1089	752	9039	4925
+570	16	1064	570	6327	5019
+333	46	1737	333	3814	8435
+743	16	903	743	916	5475
+978	48	255	978	8257	8756
+333	21	1737	333	7132	7910
+284	16	986	284	7502	7094
+453	26	1673	453	4472	2252
+346	46	1275	346	9841	246
+752	43	404	752	7179	9439
+220	13	1718	220	3418	9518
+601	4	18	601	5501	232
+980	40	294	980	4604	2464
+455	12	986	455	9526	9311
+453	16	354	453	5554	8668
+343	3	1112	343	3145	1393
+289	29	1322	289	1035	5881
+220	25	198	220	3591	9485
+984	49	265	984	4087	2835
+# check with table scan
+select sum(d) from t use index (idx_b)
+where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 6 group by a1) and
+b between 0 and 49;
+sum(d)
+22071
+# 4.1 index intersect: subquery scan on foreign key, range scan and
+and IN predicate not selective enough
+explain select avg(d) from t
+where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+f in (select f3 from t3 where h3 between 0 and 3 group by f3);
+id	select_type	table	partitions	type	possible_keys	key	key_len	ref	rows	filtered	Extra
+1	PRIMARY	t	NULL	index_merge	idx_a,idx_c	idx_c,idx_a	5,5	NULL	800	100.00	Using sort_intersection(idx_c,idx_a); Using where
+4	SUBQUERY	t3	NULL	range	idx_h3	idx_h3	5	NULL	20	100.00	Using index condition; Using temporary
+3	SUBQUERY	t1	NULL	range	PRIMARY,idx_h1	idx_h1	5	NULL	100	100.00	Using where; Using index; Using temporary
+2	SUBQUERY	t2	NULL	range	PRIMARY,idx_h2	idx_h2	5	NULL	160	100.00	Using where; Using index; Using temporary
+Warnings:
+Note	1003	/* select#1 */ select avg(`index_intersect_ext`.`t`.`d`) AS `avg(d)` from `index_intersect_ext`.`t` where (<in_optimizer>(`index_intersect_ext`.`t`.`c`,`index_intersect_ext`.`t`.`c` in ( <materialize> (/* select#2 */ select `index_intersect_ext`.`t2`.`c2` from `index_intersect_ext`.`t2` where (`index_intersect_ext`.`t2`.`h2` between 0 and 15) group by `index_intersect_ext`.`t2`.`c2` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`c` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`c` = `<materialized_subquery>`.`c2`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`a`,`index_intersect_ext`.`t`.`a` in ( <materialize> (/* select#3 */ select `index_intersect_ext`.`t1`.`a1` from `index_intersect_ext`.`t1` where (`index_intersect_ext`.`t1`.`h1` between 0 and 9) group by `index_intersect_ext`.`t1`.`a1` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`a` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`a` = `<materialized_subquery>`.`a1`))))) and <in_optimizer>(`index_intersect_ext`.`t`.`f`,`index_intersect_ext`.`t`.`f` in ( <materialize> (/* select#4 */ select `index_intersect_ext`.`t3`.`f3` from `index_intersect_ext`.`t3` where (`index_intersect_ext`.`t3`.`h3` between 0 and 3) group by `index_intersect_ext`.`t3`.`f3` having true ), <primary_index_lookup>(`index_intersect_ext`.`t`.`f` in <temporary table> on <auto_distinct_key> where ((`index_intersect_ext`.`t`.`f` = `<materialized_subquery>`.`f3`))))))
+# check with index scan
+select avg(d) from t use index (idx_b)
+where c in (select c2 from t2 where h2 between 0 and 18 group by c2) and
+a in (select a1 from t1 where h1 between 0 and 99 group by a1) and
+b between 0 and 99;
+avg(d)
+506.5460
+drop table t,t1,t1i,t2,t3;
+drop table t100K,t1K,t100,t10,t2K,t500;
+drop database index_intersect_ext;
+set optimizer_switch='index_merge_sort_intersection=default';
+set optimizer_switch='index_subquery_scan=default';
+update mysql.server_cost set cost_value=default_value
+where cost_name='key_compare_cost';
+update mysql.server_cost set cost_value=default_value
+where cost_name='row_evaluate_cost';
+flush optimizer_costs;
+set global innodb_stats_persistent=default;

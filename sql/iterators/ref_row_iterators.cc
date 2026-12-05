@@ -71,8 +71,6 @@
 using std::make_pair;
 using std::pair;
 
-static inline pair<uchar *, key_part_map> FindKeyBufferAndMap(
-    const Index_lookup *ref);
 
 ConstIterator::ConstIterator(THD *thd, TABLE *table, Index_lookup *table_ref,
                              ha_rows *examined_rows)
@@ -943,8 +941,7 @@ int TableValueConstructorIterator::Read() {
   return 0;
 }
 
-static inline pair<uchar *, key_part_map> FindKeyBufferAndMap(
-    const Index_lookup *ref) {
+pair<uchar *, key_part_map> FindKeyBufferAndMap(const Index_lookup *ref) {
   if (ref->keypart_hash != nullptr) {
     return make_pair(pointer_cast<uchar *>(ref->keypart_hash), key_part_map{1});
   } else {

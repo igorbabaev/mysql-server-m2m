@@ -822,6 +822,11 @@ bool JOIN::optimize(bool finalize_access_paths) {
 
   if (optimize_distinct_group_order()) return true;
 
+  if (query_expression()->item &&
+      query_expression()->item->can_be_used_for_index_subquery_scan()) {
+    simple_order = false;
+  }
+
   if ((query_block->active_options() & SELECT_NO_JOIN_CACHE) ||
       query_block->ftfunc_list->elements)
     no_jbuf_after = 0;
@@ -2346,6 +2351,7 @@ static bool test_if_skip_sort_order(JOIN_TAB *tab, ORDER_with_src &order,
     */
 
     if (tab->range_scan()->type == AccessPath::INDEX_MERGE ||
+        tab->range_scan()->type == AccessPath::INDEX_INTERSECTION ||
         tab->range_scan()->type == AccessPath::ROWID_UNION ||
         tab->range_scan()->type == AccessPath::ROWID_INTERSECTION)
       return false;
@@ -6013,7 +6019,8 @@ bool JOIN::estimate_rowcount() {
     }
     bool always_false_cond = false, range_analysis_done = false;
     if (!tab->const_keys.is_clear_all() ||
-        !tab->skip_scan_keys.is_clear_all()) {
+        !tab->skip_scan_keys.is_clear_all() ||
+        !tab->table()->possible_keys_for_subquery_scans.is_clear_all()) {
       /*
         This call fills tab->range_scan() with the best range access method
         possible for this table, and only if it's better than table scan.
@@ -6292,6 +6299,7 @@ static ha_rows get_quick_record_count(THD *thd, JOIN_TAB *tab, ha_rows limit,
     AccessPath *range_scan;
     Key_map keys_to_use = tab->const_keys;
     keys_to_use.merge(tab->skip_scan_keys);
+    keys_to_use.merge(tab->table()->possible_keys_for_subquery_scans);
     MEM_ROOT temp_mem_root(key_memory_test_quick_select_exec,
                            thd->variables.range_alloc_block_size);
     const int error = test_quick_select(
@@ -10489,6 +10497,9 @@ bool optimize_cond(THD *thd, Item **cond, COND_EQUAL **cond_equal,
   OPTION_NO_SUBQUERY_DURING_OPTIMIZATION is active.
 */
 static bool can_evaluate_condition(THD *thd, Item *condition) {
+  if (condition->maybe_used_for_index_subquery_scan()) {
+      return false;
+  }
   return condition->const_for_execution() && !condition->cost().IsExpensive() &&
          evaluate_during_optimization(condition,
                                       thd->lex->current_query_block());
@@ -11206,6 +11217,13 @@ bool JOIN::compare_costs_of_subquery_strategies(Subquery_strategy *method) {
 
   Subquery_strategy allowed_strategies = query_block->subquery_strategy(thd);
 
+  Item_in_subselect *const in_pred =
+      static_cast<Item_in_subselect *>(query_expression()->item);
+
+  if (in_pred->can_be_used_for_index_subquery_scan()) {
+    allowed_strategies =  Subquery_strategy::SUBQ_MATERIALIZATION;
+  }
+
   /*
     A non-deterministic subquery should not use materialization, unless forced.
     For a detailed explanation, see Query_block::decorrelate_where_cond().
@@ -11223,11 +11241,9 @@ bool JOIN::compare_costs_of_subquery_strategies(Subquery_strategy *method) {
          allowed_strategies == Subquery_strategy::SUBQ_MATERIALIZATION);
 
   const JOIN *parent_join = query_expression()->outer_query_block()->join;
-  if (!parent_join || !parent_join->child_subquery_can_materialize)
+  if ((!parent_join || !parent_join->child_subquery_can_materialize) &&
+       !in_pred->can_be_used_for_index_subquery_scan())
     return false;
-
-  Item_in_subselect *const in_pred =
-      static_cast<Item_in_subselect *>(query_expression()->item);
 
   /*
     Testing subquery_allows_etc() at each optimization is necessary as each

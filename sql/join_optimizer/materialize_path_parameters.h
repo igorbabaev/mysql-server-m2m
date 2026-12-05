@@ -97,6 +97,8 @@ struct MaterializePathParameters {
      run-time cardinality check.
   */
   bool reject_multiple_rows;
+
+  uint usage_no_in_explain{0};
 };
 
 #endif  // !defined(MATERIALIZE_PATH_PARAMETERS_H)

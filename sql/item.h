@@ -2556,6 +2556,9 @@ class Item : public Parse_tree_node {
   */
   virtual Item *real_item() { return this; }
   virtual const Item *real_item() const { return this; }
+  virtual bool is_redundant_condition() { return false; }
+  virtual bool maybe_used_for_index_subquery_scan() { return false; }
+
   /**
     If an Item is materialized in a temporary table, a different Item may have
     to be used in the part of the query that runs after the materialization.

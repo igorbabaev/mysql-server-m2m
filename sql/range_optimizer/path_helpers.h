@@ -153,6 +153,14 @@ inline void get_fields_used(const AccessPath *path, MY_BITMAP *used_fields) {
             path->index_range_scan().used_key_part[i].field->field_index());
       }
       break;
+    case AccessPath::INDEX_SUBQUERY_SCAN:
+      for (uint i = 0; i < path->index_subquery_scan().num_used_key_parts; ++i) {
+        uint keyno = path->index_subquery_scan().index;
+        TABLE *table = path->index_subquery_scan().table;
+        Field *field = table->key_info[keyno].key_part[i].field;
+        bitmap_set_bit(used_fields, field->field_index());
+      }
+      break;
     case AccessPath::INDEX_MERGE:
       for (AccessPath *child : *path->index_merge().children) {
         get_fields_used(child, used_fields);
@@ -186,6 +194,7 @@ inline void get_fields_used(const AccessPath *path, MY_BITMAP *used_fields) {
                                         .field->field_index());
       }
       break;
+      break;
     case AccessPath::GROUP_INDEX_SKIP_SCAN:
       for (uint i = 0; i < path->group_index_skip_scan().num_used_key_parts;
            ++i) {
@@ -203,6 +212,8 @@ inline unsigned get_used_key_parts(const AccessPath *path) {
   switch (path->type) {
     case AccessPath::INDEX_RANGE_SCAN:
       return path->index_range_scan().num_used_key_parts;
+    case AccessPath::INDEX_SUBQUERY_SCAN:
+      return path->index_subquery_scan().num_used_key_parts;
     case AccessPath::INDEX_SKIP_SCAN:
       return path->index_skip_scan().num_used_key_parts;
     case AccessPath::GROUP_INDEX_SKIP_SCAN:
@@ -281,6 +292,17 @@ inline unsigned get_max_used_key_length(const AccessPath *path) {
       }
       return max_used_key_length;
     }
+    case AccessPath::INDEX_SUBQUERY_SCAN: {
+      int max_used_key_length = 0;
+      uint keyno = path->index_subquery_scan().index;
+      TABLE *table = path->index_subquery_scan().table;
+      KEY_PART_INFO *p = table->key_info[keyno].key_part;
+      for (uint i = 0; i < path->index_subquery_scan().num_used_key_parts;
+           i++, p++) {
+        max_used_key_length += p->store_length;
+      }
+      return max_used_key_length;
+    }
     case AccessPath::INDEX_SKIP_SCAN: {
       int max_used_key_length = 0;
       KEY_PART_INFO *p = path->index_skip_scan().param->index_info->key_part;
@@ -307,6 +329,12 @@ inline void add_info_string(const AccessPath *path, String *str) {
     case AccessPath::INDEX_RANGE_SCAN: {
       TABLE *table = path->index_range_scan().used_key_part[0].field->table;
       KEY *key_info = table->key_info + path->index_range_scan().index;
+      str->append(key_info->name);
+      break;
+    }
+    case AccessPath::INDEX_SUBQUERY_SCAN: {
+      TABLE *table = path->index_subquery_scan().table;
+      KEY *key_info = table->key_info + path->index_subquery_scan().index;
       str->append(key_info->name);
       break;
     }
@@ -412,6 +440,17 @@ inline void add_keys_and_lengths(const AccessPath *path, String *key_names,
     case AccessPath::INDEX_RANGE_SCAN: {
       TABLE *table = path->index_range_scan().used_key_part[0].field->table;
       KEY *key_info = table->key_info + path->index_range_scan().index;
+      key_names->append(key_info->name);
+
+      char buf[64];
+      size_t length =
+          longlong10_to_str(get_max_used_key_length(path), buf, 10) - buf;
+      used_lengths->append(buf, length);
+      break;
+    }
+    case AccessPath::INDEX_SUBQUERY_SCAN: {
+      TABLE *table = path->index_subquery_scan().table;
+      KEY *key_info = table->key_info + path->index_subquery_scan().index;
       key_names->append(key_info->name);
 
       char buf[64];

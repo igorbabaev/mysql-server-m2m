@@ -2616,7 +2616,7 @@ bool CostingReceiver::ProposeRefAccess(
   // Create Index_lookup for this ref, and set it up based on the chosen
   // keyparts.
   Index_lookup *ref = new (m_thd->mem_root) Index_lookup;
-  if (init_ref(m_thd, matched_keyparts, length, key_idx, ref)) {
+  if (init_ref(m_thd->mem_root, matched_keyparts, length, key_idx, ref)) {
     return true;
   }
 
@@ -3379,7 +3379,7 @@ bool CostingReceiver::ProposeFullTextIndexScan(
     int ordering_idx, double force_num_output_rows_after_filter) {
   const unsigned key_idx = match->key;
   Index_lookup *ref = new (m_thd->mem_root) Index_lookup;
-  if (init_ref(m_thd, /*keyparts=*/1, /*length=*/0, key_idx, ref)) {
+  if (init_ref(m_thd->mem_root, /*keyparts=*/1, /*length=*/0, key_idx, ref)) {
     return true;
   }
   ref->items[0] = match->key_item();
@@ -5173,6 +5173,9 @@ string PrintAccessPath(const AccessPath &path, const JoinHypergraph &graph,
       break;
     case AccessPath::INDEX_MERGE:
       str += "INDEX_MERGE";
+      break;
+    case AccessPath::INDEX_SUBQUERY_SCAN:
+      assert(0);
       break;
     case AccessPath::INDEX_INTERSECTION:
       str += "INDEX_INTERSECTION";

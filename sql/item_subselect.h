@@ -210,6 +210,33 @@ class Item_subselect : public Item_result_field {
   Item *replace_item_field(uchar *arg) override;
   Item *replace_item_view_ref(uchar *arg) override;
 
+  bool can_be_used_for_index_subquery_scan() const {
+    return m_can_be_used_for_index_subquery_scan;
+  }
+  void prohibit_usage_for_index_subquery_scan() {
+    m_can_be_used_for_index_subquery_scan = false;
+  }
+  bool maybe_redundant() const {
+    return m_maybe_redundant;
+  }
+  bool used_for_index_subquery_scan() const {
+    return m_used_for_index_subquery_scan;
+  }
+  void set_as_maybe_redundant() {
+    m_maybe_redundant = true;
+  }
+  void set_as_used_for_index_subquery_scan() {
+    m_used_for_index_subquery_scan = true;
+  }
+
+  Key_map keys_usable_for_index_subquery_scan() const {
+    return m_keys_usable_for_index_subquery_scan;
+  }
+
+  void set_keys_usable_for_index_subquery_scan(Key_map keys) {
+    m_keys_usable_for_index_subquery_scan = keys;
+  }
+
  protected:
   Item_subselect() : Item_result_field() { set_subquery(); }
   explicit Item_subselect(const POS &pos) : super(pos) { set_subquery(); }
@@ -241,6 +268,14 @@ class Item_subselect : public Item_result_field {
   uint m_max_columns{0};  // Irrelevant value, actually set during construction
   /// where subquery is placed
   enum_parsing_context m_parsing_place{CTX_NONE};
+
+  bool m_can_be_used_for_index_subquery_scan{false};
+
+  bool m_maybe_redundant{false};
+
+  bool m_used_for_index_subquery_scan{false};
+
+  Key_map m_keys_usable_for_index_subquery_scan;
 
  private:
   bool subq_opt_away_processor(uchar *arg) override;
@@ -534,6 +569,7 @@ class Item_exists_subselect : public Item_subselect {
   }
   bool get_time(MYSQL_TIME *ltime) override { return get_time_from_int(ltime); }
   bool resolve_type(THD *thd) override;
+  bool is_candidate_for_index_subquery_scan();
   void print(const THD *thd, String *str,
              enum_query_type query_type) const override;
 
@@ -552,6 +588,8 @@ class Item_exists_subselect : public Item_subselect {
     intentionally, so that callers don't get it wrong.
   */
   bool abort_on_null{false};
+
+  AccessPath *m_save_root_access_path;
 };
 
 /**
@@ -875,9 +913,11 @@ class subselect_hash_sj_engine final : public subselect_indexsubquery_engine {
   enum_engine_type engine_type() const override { return HASH_SJ_ENGINE; }
 
   TABLE *get_table() const { return table; }
+  void set_table(TABLE *tab) { table = tab; }
   const Index_lookup &index_lookup() const { return ref; }
   enum join_type get_join_type() const { return type; }
   AccessPath *root_access_path() const { return m_root_access_path; }
+  RowIterator *iterator() const { return m_iterator.get(); }
   void create_iterators(THD *thd) override;
 };
 

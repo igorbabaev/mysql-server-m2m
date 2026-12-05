@@ -2567,6 +2567,17 @@ void Item_in_optimizer::update_used_tables() {
   }
 }
 
+bool Item_in_optimizer::maybe_used_for_index_subquery_scan() {
+  Item_in_subselect *subqpred = static_cast<Item_in_subselect *>(args[0]);
+  return subqpred->can_be_used_for_index_subquery_scan();
+}
+
+bool Item_in_optimizer::is_redundant_condition() {
+  Item_in_subselect *subqpred = static_cast<Item_in_subselect *>(args[0]);
+  return subqpred->maybe_redundant() &&
+         subqpred->used_for_index_subquery_scan();
+}
+
 bool Item_func_eq::clean_up_after_removal(uchar *arg) {
   Cleanup_after_removal_context *const ctx =
       pointer_cast<Cleanup_after_removal_context *>(arg);
@@ -6152,6 +6163,16 @@ bool Item_cond::truth_transform_arguments(THD *thd, Bool_test test) {
     li.replace(new_item);
   }
   return false;
+}
+
+Item *Item_cond_and::get_without_redundant_conjuncts() {
+  List<Item> items;
+  List_iterator<Item> it(list);
+  Item *item;
+  while ((item = it++)) {
+    if (!item->is_redundant_condition()) items.push_back(item);
+  }
+  return CreateConjunction(&items);
 }
 
 float Item_cond_and::get_filtering_effect(THD *thd, table_map filter_for_table,

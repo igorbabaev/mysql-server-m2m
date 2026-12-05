@@ -1481,6 +1481,8 @@ struct TABLE {
   */
   Key_map possible_quick_keys;
 
+  Key_map possible_keys_for_subquery_scans;
+
   /*
     A set of keys that can be used in the query that references this
     table.

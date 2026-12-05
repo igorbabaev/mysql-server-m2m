@@ -507,7 +507,6 @@ bool Item_in_subselect::finalize_materialization_transform(THD *thd,
 
   // This part is only relevant for the hypergraph optimizer.
   query_expr()->change_to_access_path_without_in2exists(thd);
-  assert(!m_in2exists_info->dependent_before);
   if (query_expr()->finalize(thd)) {
     return true;
   }
@@ -554,6 +553,8 @@ void Item_in_subselect::cleanup() {
         query_expr()->first_query_block()->uncacheable |= UNCACHEABLE_DEPENDENT;
         query_expr()->uncacheable |= UNCACHEABLE_DEPENDENT;
       }
+      m_maybe_redundant = false;
+      m_used_for_index_subquery_scan = false;
       [[fallthrough]];
     case Subquery_strategy::SUBQ_EXISTS:
       /*
@@ -1506,6 +1507,42 @@ bool Item_exists_subselect::transformer(THD *, Item **) {
   return false;
 }
 
+bool Item_exists_subselect::is_candidate_for_index_subquery_scan() {
+  if (!(subquery_type() == Item_subselect::IN_SUBQUERY &&
+        query_expr()->uncacheable & UNCACHEABLE_DEPENDENT) == 0)
+    return false;
+  if (value_transform == BOOL_NEGATED)
+    return false;
+
+  Query_block *first_query_block = query_expr()->first_query_block();
+  if (!first_query_block->group_list.elements ||
+      first_query_block->having_cond() != nullptr || 
+      query_expr()->first_query_block()->next_query_block() != NULL)
+    return false;
+
+  if (!(left_expr->real_item()->type() == Item::FIELD_ITEM)) return false;
+
+  Field *field = static_cast<Item_field *>(left_expr->real_item())->field;
+  Key_map usable_keys = field->key_start;
+  TABLE *tab = field->table;
+  if (tab->file->primary_key_is_clustered())
+    usable_keys.clear_bit(tab->s->primary_key);
+  usable_keys.intersect(tab->keys_in_use_for_query);
+  if (usable_keys.is_clear_all()) return false;
+
+  for (uint j = 0; j < tab->s->keys; j++) {
+    if (usable_keys.is_set(j) &&
+        (!tab->key_info[j].has_records_per_key(0) ||
+         (tab->key_info[j].key_part[0].key_part_flag & HA_PART_KEY_SEG))) {
+      usable_keys.clear_bit(j);
+    }
+  }
+
+  m_keys_usable_for_index_subquery_scan = usable_keys;
+  tab->possible_keys_for_subquery_scans.merge(usable_keys);
+  return true;
+}
+
 bool Item_exists_subselect::is_semijoin_candidate(THD *thd) {
   Query_block *inner = query_expr()->first_query_block();
   Query_block *outer = query_expr()->outer_query_block();
@@ -1591,7 +1628,8 @@ bool Item_exists_subselect::is_semijoin_candidate(THD *thd) {
       is_deterministic &&                                                  // 12
       choose_semijoin_or_antijoin() &&                                     // 13
       (!cannot_do_antijoin || !can_do_aj) &&                               // 14
-      inner->is_row_count_valid_for_semi_join()) {                         // 15
+      inner->is_row_count_valid_for_semi_join() &&                         // 15
+      !can_be_used_for_index_subquery_scan()) {
     return true;
   }
   return false;
@@ -2697,6 +2735,13 @@ bool Item_exists_subselect::fix_fields(THD *thd, Item **ref) {
   if (thd->lex->is_view_context_analysis()) return false;
 
   assert(strategy == Subquery_strategy::UNSPECIFIED);
+
+  if (thd->optimizer_switch_flag(OPTIMIZER_SWITCH_INDEX_SUBQUERY_SCAN) &&
+      thd->optimizer_switch_flag(OPTIMIZER_SWITCH_MATERIALIZATION) &&
+      is_candidate_for_index_subquery_scan()) {
+    m_can_be_used_for_index_subquery_scan = true;
+    outer->any_candidate_for_index_subquery_scan = true;
+  }
 
   if (is_semijoin_candidate(thd)) {
     // Notify in the subquery predicate where it belongs in the query graph

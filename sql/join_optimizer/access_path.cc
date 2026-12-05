@@ -61,6 +61,7 @@
 #include "sql/range_optimizer/group_index_skip_scan.h"
 #include "sql/range_optimizer/group_index_skip_scan_plan.h"
 #include "sql/range_optimizer/index_intersect.h"
+#include "sql/range_optimizer/index_subquery_scan.h"
 #include "sql/range_optimizer/index_merge.h"
 #include "sql/range_optimizer/index_range_scan.h"
 #include "sql/range_optimizer/index_skip_scan.h"
@@ -681,6 +682,23 @@ unique_ptr_destroy_only<RowIterator> CreateIteratorFromAccessPath(
             std::move(children));
         break;
       }
+      case AccessPath::INDEX_SUBQUERY_SCAN: {
+        const auto &param = path->index_subquery_scan();
+        if (job.children.is_null()) {
+          SetupJobsForChildren(mem_root, param.child, join,
+                               eligible_for_batch_mode, &job, &todo);
+          continue;
+        }
+
+        iterator = NewIterator<IndexSubqueryScanIterator>(
+			       thd, mem_root,
+                               std::move(job.children[0]),
+                               param.table, param.index,
+                               param.ref, param.subq,
+                               param.key_table,
+                               path->num_output_rows(), examined_rows);
+        break;
+      }
       case AccessPath::INDEX_INTERSECTION: {
         const auto &param = path->index_intersection();
         if (job.children.is_null()) {
@@ -718,7 +736,7 @@ unique_ptr_destroy_only<RowIterator> CreateIteratorFromAccessPath(
 
         iterator = NewIterator<IndexIntersectIterator>(
 	    thd, mem_root, mem_root, param.table, std::move(cpk_child),
-            std::move(children));
+            std::move(children), param.child_types);
         break;
       }
       case AccessPath::ROWID_INTERSECTION: {

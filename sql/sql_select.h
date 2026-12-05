@@ -952,8 +952,8 @@ void calc_length_and_keyparts(Key_use *keyuse, JOIN_TAB *tab, const uint key,
   for arrays. Call init_ref_part() for each keypart (index field) that is to
   take part in the ref lookup.
  */
-bool init_ref(THD *thd, unsigned keyparts, unsigned length, unsigned keyno,
-              Index_lookup *ref);
+bool init_ref(MEM_ROOT *mem_root, unsigned keyparts, unsigned length,
+              unsigned keyno, Index_lookup *ref);
 
 /**
   Initialize a given keypart in the table ref. In particular, sets up the

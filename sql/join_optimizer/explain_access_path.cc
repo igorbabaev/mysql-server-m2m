@@ -1258,6 +1258,26 @@ static unique_ptr<Json_object> SetObjectMembers(
       error |= AddChildrenFromPushedCondition(table, children);
       break;
     }
+    case AccessPath::INDEX_SUBQUERY_SCAN: {
+      const auto &param = path->index_subquery_scan();
+      const TABLE &table = *param.table;
+      const KEY &key_info = table.key_info[param.index];
+
+      error |= SetIndexInfoInObject(
+          &description, "index_subquery_scan", nullptr, table, key_info,
+          "subquery scan with lookup",
+          RefToString(*param.ref, key_info, /*include_nulls=*/false),
+          nullptr, nullptr, false, nullptr, obj);
+
+      Query_expression *unit = param.subq->query_expr();
+      AccessPath *save_root_access_path = unit->root_access_path();
+      AccessPath *subq_unit_root_access_path =
+                                 unit->get_alt_root_access_path();
+      unit->reset_root_access_path(subq_unit_root_access_path);
+      error |= AddSubqueryPaths(param.subq, "scanned_subquery", children);
+      unit->reset_root_access_path(save_root_access_path);
+      break;
+    }
     case AccessPath::INDEX_MERGE: {
       const auto &param = path->index_merge();
       error |=
@@ -1631,14 +1651,21 @@ static unique_ptr<Json_object> SetObjectMembers(
       description = "Stream results";
       children->push_back({path->stream().child});
       break;
-    case AccessPath::MATERIALIZE:
-      error |=
+    case AccessPath::MATERIALIZE: {
+      const auto &param = path->materialize().param;
+      if (!param->usage_no_in_explain) {
+        error |=
           AddMemberToObject<Json_string>(obj, "access_type", "materialize");
-      ret_obj =
+        ret_obj =
           ExplainMaterializeAccessPath(path, join, std::move(ret_obj), children,
                                        current_thd->lex->is_explain_analyze);
-      if (ret_obj == nullptr) return nullptr;
+        if (ret_obj == nullptr) return nullptr;
+      } else {
+        description = string("See above access path for materialized table");
+      }
+      param->usage_no_in_explain++;
       break;
+    }
     case AccessPath::MATERIALIZE_INFORMATION_SCHEMA_TABLE: {
       ret_obj = AssignParentPath(
           path->materialize_information_schema_table().table_path, nullptr,

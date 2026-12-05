@@ -4236,6 +4236,7 @@ void TABLE::reset() {
   quick_keys.clear_all();
   covering_keys.clear_all();
   possible_quick_keys.clear_all();
+  possible_keys_for_subquery_scans.clear_all();
   set_keyread(false);
   no_keyread = false;
   all_partitions_pruned_away = false;
@@ -4308,6 +4309,7 @@ bool TABLE::init_tmp_table(THD *thd, TABLE_SHARE *share, MEM_ROOT *m_root,
   copy_blobs = true;
   quick_keys.init();
   possible_quick_keys.init();
+  possible_keys_for_subquery_scans.init();
   covering_keys.init();
   merge_keys.init();
   keys_in_use_for_query.init();

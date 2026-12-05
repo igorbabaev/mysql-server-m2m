@@ -40,6 +40,8 @@ class THD;
 struct Index_lookup;
 struct TABLE;
 
+using std::pair;
+
 /**
   For each record on the left side of a join (given in Init()), returns one or
   more matching rows from the given table, i.e., WHERE column=\<ref\>.
@@ -304,5 +306,8 @@ class AlternativeIterator final : public RowIterator {
   // The underlying table.
   TABLE *const m_table;
 };
+
+pair<uchar *, key_part_map> FindKeyBufferAndMap(const Index_lookup *ref);
+
 
 #endif  // SQL_ITERATORS_REF_ROW_ITERATORS_H_

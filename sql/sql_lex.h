@@ -745,6 +745,7 @@ class Query_expression {
    */
   unique_ptr_destroy_only<RowIterator> m_root_iterator;
   AccessPath *m_root_access_path = nullptr;
+  AccessPath *m_alt_root_access_path = nullptr;
 
   /**
     If there is an unfinished materialization (see optimize()),
@@ -1125,6 +1126,16 @@ class Query_expression {
     arg.
   */
   bool replace_items(Item_transformer t, uchar *arg);
+
+  void save_alt_root_access_path() {
+    m_alt_root_access_path = root_access_path();
+  }
+  AccessPath *get_alt_root_access_path() { return m_alt_root_access_path; }
+  void reset_root_access_path(AccessPath *path) { m_root_access_path = path; }
+
+  void set_alt_root_access_path() {
+    m_root_access_path = m_alt_root_access_path;
+  }
 
   /*
     An exception: this is the only function that needs to adjust
@@ -2240,6 +2251,9 @@ class Query_block : public Query_term {
   /// Keeps track of the current ORDER BY expression we are resolving for
   /// ORDER BY, if any. Not used for GROUP BY or windowing ordering.
   int m_current_order_by_number{0};
+
+
+  bool any_candidate_for_index_subquery_scan{false};
 
   /// Hidden items added during optimization
   /// @note that using this means we modify resolved data during optimization

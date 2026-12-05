@@ -1114,7 +1114,8 @@ bool Query_expression::optimize(THD *thd, TABLE *materialize_destination,
 
   set_optimized();  // All query blocks optimized, update the state
 
-  if (item != nullptr) {
+    if (item != nullptr && !item->can_be_used_for_index_subquery_scan()) {
+
     // If we're part of an IN subquery, the containing engine may want to
     // add its own iterators on top, e.g. to materialize us.
     //

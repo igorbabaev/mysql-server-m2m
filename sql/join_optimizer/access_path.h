@@ -47,6 +47,7 @@
 #include "sql/olap.h"
 #include "sql/sql_class.h"
 #include "sql/table.h"
+#include "sql/range_optimizer/index_intersect_plan.h" // Index_scan_type
 
 class Cost_model_server;
 class Filesort;
@@ -68,6 +69,7 @@ struct Index_lookup;
 struct KEY_PART;
 struct POSITION;
 struct RelationalExpression;
+
 
 /**
   A specification that two specific relational expressions
@@ -243,6 +245,7 @@ struct AccessPath {
     MRR,
     FOLLOW_TAIL,
     INDEX_RANGE_SCAN,
+    INDEX_SUBQUERY_SCAN,
     INDEX_MERGE,
     INDEX_INTERSECTION,
     ROWID_INTERSECTION,
@@ -623,6 +626,14 @@ struct AccessPath {
   const auto &index_range_scan() const {
     assert(type == INDEX_RANGE_SCAN);
     return u.index_range_scan;
+  }
+  auto &index_subquery_scan() {
+    assert(type == INDEX_SUBQUERY_SCAN);
+    return u.index_subquery_scan;
+  }
+  const auto &index_subquery_scan() const {
+    assert(type == INDEX_SUBQUERY_SCAN);
+    return u.index_subquery_scan;
   }
   auto &index_merge() {
     assert(type == INDEX_MERGE);
@@ -1046,6 +1057,15 @@ struct AccessPath {
       bool using_extended_key_parts : 1;
     } index_range_scan;
     struct {
+      AccessPath *child;
+      TABLE *table;
+      int index;
+      unsigned num_used_key_parts;
+      Index_lookup *ref;
+      Item_exists_subselect *subq;
+      TABLE *key_table;
+    } index_subquery_scan;
+    struct {
       TABLE *table;
       bool forced_by_hint;
       bool allow_clustered_primary_key_scan;
@@ -1055,6 +1075,7 @@ struct AccessPath {
       TABLE *table;
       bool forced_by_hint;
       Mem_root_array<AccessPath *> *children;
+      Mem_root_array<Index_scan_type> *child_types;
       AccessPath *cpk_child;
     } index_intersection;
     struct {

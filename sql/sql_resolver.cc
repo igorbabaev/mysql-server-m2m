@@ -4050,7 +4050,12 @@ bool Query_block::remove_redundant_subquery_clauses(THD *thd) {
 
   if ((possible_changes & REMOVE_GROUP) && group_list.elements &&
       !agg_func_used() && !having_cond() && olap == UNSPECIFIED_OLAP_TYPE &&
-      m_windows.elements == 0) {
+      m_windows.elements == 0 &&
+      !(thd->optimizer_switch_flag(OPTIMIZER_SWITCH_INDEX_SUBQUERY_SCAN)
+        &&
+        subq_predicate->subquery_type() == Item_subselect::IN_SUBQUERY &&
+        (subq_predicate->query_expr()->uncacheable &
+         UNCACHEABLE_DEPENDENT) == 0)) {
     changelog |= REMOVE_GROUP;
     for (ORDER *g = group_list.first; g != nullptr; g = g->next) {
       if (g->is_item_original()) {

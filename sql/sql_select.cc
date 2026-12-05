@@ -2062,7 +2062,14 @@ bool Query_block::optimize(THD *thd, bool finalize_access_paths) {
                                    /*create_iterators=*/false,
                                    /*finalize_access_paths=*/true))
       return true;
+    if (query_expression->item &&
+        query_expression->item->can_be_used_for_index_subquery_scan()) {
+      Item_exists_subselect *subq =
+	down_cast<Item_exists_subselect *>(query_expression->item);
+      subq->create_iterators(thd);
+    }
   }
+
 
   return false;
 }
@@ -2350,17 +2357,16 @@ void calc_length_and_keyparts(Key_use *keyuse, JOIN_TAB *tab, const uint key,
   *keyparts_out = keyparts;
 }
 
-bool init_ref(THD *thd, unsigned keyparts, unsigned length, unsigned keyno,
-              Index_lookup *ref) {
+bool init_ref(MEM_ROOT *mem_root, unsigned keyparts, unsigned length,
+              unsigned keyno, Index_lookup *ref) {
   ref->key_parts = keyparts;
   ref->key_length = length;
   ref->key = keyno;
-  if (!(ref->key_buff = thd->mem_root->ArrayAlloc<uchar>(ALIGN_SIZE(length))) ||
-      !(ref->key_buff2 =
-            thd->mem_root->ArrayAlloc<uchar>(ALIGN_SIZE(length))) ||
-      !(ref->key_copy = thd->mem_root->ArrayAlloc<store_key *>(keyparts)) ||
-      !(ref->items = thd->mem_root->ArrayAlloc<Item *>(keyparts)) ||
-      !(ref->cond_guards = thd->mem_root->ArrayAlloc<bool *>(keyparts))) {
+  if (!(ref->key_buff = mem_root->ArrayAlloc<uchar>(ALIGN_SIZE(length))) ||
+      !(ref->key_buff2 = mem_root->ArrayAlloc<uchar>(ALIGN_SIZE(length))) ||
+      !(ref->key_copy = mem_root->ArrayAlloc<store_key *>(keyparts)) ||
+      !(ref->items = mem_root->ArrayAlloc<Item *>(keyparts)) ||
+      !(ref->cond_guards = mem_root->ArrayAlloc<bool *>(keyparts))) {
     return true;
   }
   ref->key_err = true;
@@ -2481,7 +2487,7 @@ bool create_ref_for_key(JOIN *join, JOIN_TAB *j, Key_use *org_keyuse,
     return true;
   }
   /* set up fieldref */
-  if (init_ref(thd, keyparts, length, (int)key, &j->ref())) {
+  if (init_ref(thd->mem_root, keyparts, length, (int)key, &j->ref())) {
     return true;
   }
 
@@ -4396,6 +4402,13 @@ bool JOIN::make_tmp_tables_info() {
   uint curr_tmp_table = const_tables;
   TABLE *exec_tmp_table = nullptr;
 
+  if (query_expression()->item &&
+      query_expression()->item->can_be_used_for_index_subquery_scan()) {
+    need_tmp_before_win = true;
+    materialize_join = true;
+    simple_group = false;
+  }
+
   auto cleanup_tmp_tables_on_error =
       create_scope_guard([this, &curr_tmp_table] {
         if (qep_tab == nullptr) {
@@ -4747,7 +4760,9 @@ bool JOIN::make_tmp_tables_info() {
         + <some unknown condition>.
   */
 
-  if ((grouped || implicit_grouping) && !m_windowing_steps) {
+  if ((grouped || implicit_grouping) && !m_windowing_steps &&
+      !(query_expression()->item &&
+        query_expression()->item->can_be_used_for_index_subquery_scan())) {
     if (make_group_fields(this, this)) return true;
 
     if (make_sum_func_list(*curr_fields, true, true)) return true;

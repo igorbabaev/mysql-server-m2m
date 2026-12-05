@@ -14,9 +14,13 @@ class SEL_TREE;
 class Cost_model_table;
 class AccessPath;
 class String;
+class Item_exists_subselect;
+
+enum Index_scan_type { RANGE_SCAN, SUBQUERY_SCAN };
 
 /** The structure containing info on a range index scan */
 struct INDEX_SCAN_INFO {
+  Index_scan_type scan_type;
   uint idx;         ///< # of used key in param->keys
   uint keynr;       ///< # of used key in table
   ha_rows records;  ///< estimate of # records this scan will return
@@ -40,6 +44,9 @@ struct INDEX_SCAN_INFO {
 
   /** MRR flags used in this scan */
   uint mrr_flags;
+
+  /** Subquery to produce keys for index lookups */
+  Item_exists_subselect *subq;
 
 };
 
@@ -138,6 +145,8 @@ AccessPath *get_best_index_intersect(RANGE_OPT_PARAM *param,
 void add_keys_and_lengths_index_intersection(const AccessPath *path,
                                              String *key_names,
                                              String *used_lengths);
+
+void SetUsedSubqueryScans(AccessPath *table_path);
 
 
 #endif  // SQL_RANGE_OPTIMIZER_INDEX_INTERSECT_PLAN_H_

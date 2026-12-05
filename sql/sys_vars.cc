@@ -203,6 +203,7 @@ static constexpr const unsigned long long OPTIMIZER_SWITCH_DEFAULT{
     OPTIMIZER_SWITCH_INDEX_MERGE_SORT_UNION |
     OPTIMIZER_SWITCH_INDEX_MERGE_INTERSECT |
 //    OPTIMIZER_SWITCH_INDEX_MERGE_SORT_INTERSECT |
+//    OPTIMIZER_SWITCH_INDEX_SUBQUERY_SCAN |
     OPTIMIZER_SWITCH_ENGINE_CONDITION_PUSHDOWN |
     OPTIMIZER_SWITCH_INDEX_CONDITION_PUSHDOWN | OPTIMIZER_SWITCH_MRR |
     OPTIMIZER_SWITCH_MRR_COST_BASED | OPTIMIZER_SWITCH_BNL |
@@ -3271,6 +3272,7 @@ static const char *optimizer_switch_names[] = {
     "derived_condition_pushdown",
     "hash_set_operations",
     "index_merge_sort_intersection",
+    "index_subquery_scan",
     "default",
     NullS};
 static Sys_var_flagset Sys_optimizer_switch(
@@ -3285,7 +3287,8 @@ static Sys_var_flagset Sys_optimizer_switch(
     " condition_fanout_filter, derived_merge, hash_join,"
     " subquery_to_derived, prefer_ordering_index,"
     " derived_condition_pushdown, hash_set_operations,"
-    " index_merge_sort_intersection} and val is one of "
+    " index_merge_sort_intersection,"
+    " index_subquery_scan} and val is one of "
     "{on, off, default}",
     HINT_UPDATEABLE SESSION_VAR(optimizer_switch), CMD_LINE(REQUIRED_ARG),
     optimizer_switch_names, DEFAULT(OPTIMIZER_SWITCH_DEFAULT), NO_MUTEX_GUARD,

@@ -1,0 +1,749 @@
+
+update mysql.server_cost set cost_value=0.0002
+  where cost_name='key_compare_cost';
+update mysql.server_cost set cost_value=0.005
+  where cost_name='row_evaluate_cost';
+flush optimizer_costs;
+
+set global innodb_stats_persistent=on;
+
+# Create a user connection
+connect (con1,localhost,root,,);
+
+set optimizer_switch='index_merge_sort_intersection=on';
+set optimizer_switch='index_subquery_scan=on';
+
+set global sort_buffer_size=default;
+set session sort_buffer_size=1024*1024*8;
+select @@sort_buffer_size;
+
+create database index_intersect_ext;
+use index_intersect_ext;
+create table t10 (a int) engine=myisam;
+insert into t10 values (0),(1),(2),(3),(4),(5),(6),(7),(8),(9);
+create table t100 as select 10*r2.a+r1.a as a from t10 as r1, t10 as r2;
+create table t1K as select 10*r2.a+r1.a as a from t10 as r1, t100 as r2;
+create table t100K as select 100*r2.a + r1.a as a from t100 as r1, t1K as r2;
+create table ta (pk int primary key auto_increment, a int) engine=myisam;
+insert into ta(a) select a mod 1000 from t100K order by rand(13);
+create table tb (pk int primary key auto_increment, a int) engine=myisam;
+insert into tb(a) select a mod 500 from t100K order by rand(17);
+create table tc (pk int primary key auto_increment, a int) engine=myisam;
+insert into tc(a) select a mod 2000 from t100K order by rand(19);
+create table te (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into te(a) select a mod 10000 from t100K order by rand(23);
+create table tf (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into tf(a) select a mod 10000 from t100K order by rand(29);
+
+create table t(
+pk int primary key auto_increment,
+a int,
+b int,
+c int,
+d int,
+e char(5),
+f char(5),
+filler1 char(255) default 'xxx',
+filler2 char(255) default 'yyy',
+filler3 char(255) default 'zzz'
+) engine=innodb, stats_persistent=1;
+insert into t(a,b,c,d,e,f,filler1,filler2)
+  select ta.a, tb.a, tc.a, ta.a, te.a, tf.a,
+         concat('xxx',ta.pk),
+         concat(concat(concat(concat('yyy',tc.a),tc.a),tc.a),tc.a)
+  from ta, tb, tc, te, tf
+    where ta.pk = tb.pk and ta.pk = tc.pk and ta.pk = te.pk and ta.pk = tf.pk;
+drop table ta,tb,tc,te,tf;
+
+create index idx_a on t(a);
+create index idx_b on t(b);
+create index idx_c on t(c);
+create index idx_e on t(e(3));
+create index idx_f on t(f(2));
+analyze table t;
+
+select count(*) from t;
+select count(distinct a) from t;
+select count(distinct b) from t;
+select count(distinct c) from t;
+select count(distinct e) from t;
+select count(distinct(substr(e,1,3))) from t;
+select count(distinct f) from t;
+select count(distinct(substr(e,1,2))) from t;
+
+set session sort_buffer_size=default;
+select @@sort_buffer_size;
+
+--echo # for test stability manually set statistical values for t/idx_* must
+--echo # correspond to the result values returned by the select queries above
+
+update mysql.innodb_index_stats set stat_value = 100000
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 1000
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_a' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 100000
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_a' and stat_name = 'n_diff_pfx02'; 
+update mysql.innodb_index_stats set stat_value = 500
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_b' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 100000
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_b' and stat_name = 'n_diff_pfx02'; 
+update mysql.innodb_index_stats set stat_value = 2000
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_c' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 100000
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_c' and stat_name = 'n_diff_pfx02'; 
+update mysql.innodb_index_stats set stat_value = 1000
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_e' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 100000
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_e' and stat_name = 'n_diff_pfx02'; 
+update mysql.innodb_index_stats set stat_value = 100
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_f' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 100000
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name = 'idx_f' and stat_name = 'n_diff_pfx02'; 
+
+update mysql.innodb_table_stats set n_rows = 100000
+  where database_name = 'index_intersect_ext' and table_name = 't';
+flush table t;
+
+select table_name, n_rows from mysql.innodb_table_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't';
+select table_name, index_name, stat_name, stat_value
+from mysql.innodb_index_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't' and
+        index_name in ('idx_a', 'idx_b', 'idx_c', 'idx_e', 'idx_f');
+
+create table ta1 (pk int primary key auto_increment, a int) engine=myisam;
+insert into ta1(a) select a mod 1000 from t1K order by rand(31);
+create table tc1 (pk int primary key auto_increment, a int) engine=myisam;
+insert into tc1(a) select a mod 250 from t1K order by rand(37);
+create table th1 (pk int primary key auto_increment, a int) engine=myisam;
+insert into th1(a) select a mod 100 from t1K order by rand(41);
+create table te1 (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into te1(a) select a mod 1000 from t1K order by rand(43);
+
+create table t1(
+a1 int primary key,
+c1 int,
+h1 int,
+e1 char(5),
+c1i int,
+filler1 char(255) default 'www'
+) engine=innodb, stats_persistent=1;
+insert into t1(a1,c1,h1,e1)
+  select ta1.a, tc1.a, th1.a, te1.a
+  from ta1, tc1, th1, te1
+    where ta1.pk = tc1.pk and ta1.pk = th1.pk and ta1.pk = te1.pk;
+create index idx_h1 on t1(h1);
+analyze table t1;
+
+select count(*) from t1;
+select count(distinct a1) from t1;
+select count(distinct c1) from t1;
+select count(distinct h1) from t1;
+select count(distinct e1) from t1;
+
+--echo # for test stability manually set statistical values for t1/idx_* must
+--echo # correspond to the result values returned by the select queries above
+
+update mysql.innodb_index_stats set stat_value = 1000
+  where database_name = 'index_intersect_ext' and table_name = 't1' and
+        index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 100
+  where database_name = 'index_intersect_ext' and table_name = 't1' and
+        index_name = 'idx_h1' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 1000
+  where database_name = 'index_intersect_ext' and table_name = 't1' and
+        index_name = 'idx_h1' and stat_name = 'n_diff_pfx02';
+
+update mysql.innodb_table_stats set n_rows = 1000
+  where database_name = 'index_intersect_ext' and table_name = 't1';
+flush table t1;
+
+select table_name, n_rows from mysql.innodb_table_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't1';
+select table_name, index_name, stat_name, stat_value
+  from mysql.innodb_index_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't1' and
+        index_name in ('PRIMARY', 'idx_h1'); 
+
+create table t1i(
+a1 int primary key,
+c1 int,
+h1 int,
+e1 char(5),
+c1i int not null,
+filler1 char(255) default 'www'
+) engine=innodb, stats_persistent=1;
+insert into t1i(a1,c1,h1,e1,c1i)
+  select ta1.a, tc1.a, th1.a, te1.a, tc1.a
+ from ta1, tc1, th1, te1
+    where ta1.pk = tc1.pk and ta1.pk = th1.pk and ta1.pk = te1.pk;
+
+drop table ta1,tc1,th1,te1;
+
+create index idx_h1 on t1i(h1);
+create index idx_c1i on t1i(c1i);
+analyze table t1i;
+
+update mysql.innodb_index_stats set stat_value = 1000
+  where database_name = 'index_intersect_ext' and table_name = 't1i' and
+        index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 100
+  where database_name = 'index_intersect_ext' and table_name = 't1i' and
+        index_name = 'idx_h1' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 1000
+  where database_name = 'index_intersect_ext' and table_name = 't1i' and
+        index_name = 'idx_h1' and stat_name = 'n_diff_pfx02';
+update mysql.innodb_index_stats set stat_value = 250
+  where database_name = 'index_intersect_ext' and table_name = 't1i' and
+        index_name = 'idx_c1i' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 1000
+  where database_name = 'index_intersect_ext' and table_name = 't1i' and
+        index_name = 'idx_c1i' and stat_name = 'n_diff_pfx02';
+
+
+update mysql.innodb_table_stats set n_rows = 1000
+  where database_name = 'index_intersect_ext' and table_name = 't1i';
+flush table t1i;
+
+select table_name, n_rows from mysql.innodb_table_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't1i';
+select table_name, index_name, stat_name, stat_value
+  from mysql.innodb_index_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't1i' and
+        index_name in ('idx_h1');
+select table_name, index_name, stat_name, stat_value
+  from mysql.innodb_index_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't1i' and
+       index_name in ('PRIMARY', 'idx_c1i');
+ 
+
+create table t2K as 
+select r1.a + 1000*r2.a as a from t1K as r1, (select a from t10 where a < 2) as r2;  
+
+create table tc2 (pk int primary key auto_increment, a int) engine=myisam;
+insert into tc2(a) select a mod 2000 from t2K order by rand(47);
+create table tb2 (pk int primary key auto_increment, a int) engine=myisam;
+insert into tb2(a) select a mod 250 from t2K order by rand(53);
+create table th2 (pk int primary key auto_increment, a int) engine=myisam;
+insert into th2(a) select a mod 200 from t2K order by rand(59);
+create table tf2 (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into tf2(a) select a mod 1000 from t2K order by rand(61);
+
+create table t2(
+c2 int primary key,
+b2 int,
+h2 int,
+f2 char(5),
+filler2 char(255) default 'uuu'
+) engine=innodb, stats_persistent=1;
+insert into t2(c2,b2,h2,f2)
+  select tc2.a, tb2.a, th2.a, tf2.a
+  from tc2, tb2, th2, tf2
+    where tc2.pk = tb2.pk and tc2.pk = th2.pk and tc2.pk = tf2.pk;
+drop table tc2,tb2,th2,tf2;
+
+create index idx_h2 on t2(h2);
+analyze table t2;
+
+select count(*) from t2;
+select count(distinct c2) from t2;
+select count(distinct b2) from t2;
+select count(distinct h2) from t2;
+select count(distinct f2) from t2;
+
+--echo # for test stability manually set statistical values for t2/idx_* must
+--echo # correspond to the result values returned by the select queries above
+
+update mysql.innodb_index_stats set stat_value = 2000
+  where database_name = 'index_intersect_ext' and table_name = 't2' and
+        index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 200
+  where database_name = 'index_intersect_ext' and table_name = 't2' and
+        index_name = 'idx_h2' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 2000
+  where database_name = 'index_intersect_ext' and table_name = 't2' and
+        index_name = 'idx_h2' and stat_name = 'n_diff_pfx02'; 
+
+update mysql.innodb_table_stats set n_rows = 2000
+  where database_name = 'index_intersect_ext' and table_name = 't2';
+flush table t2;
+
+select table_name, n_rows from mysql.innodb_table_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't2';
+select table_name, index_name, stat_name, stat_value
+  from mysql.innodb_index_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't2' and
+        index_name in ('PRIMARY', 'idx_h2');
+
+create table t500 as select a from t1K where a < 500;  
+
+create table tb3 (pk int primary key auto_increment, a int) engine=myisam;
+insert into tb3(a) select a mod 500 from t500 order by rand(67);
+create table ta3 (pk int primary key auto_increment, a int) engine=myisam;
+insert into ta3(a) select a mod 100 from t500 order by rand(71);
+create table th3 (pk int primary key auto_increment, a int) engine=myisam;
+insert into th3(a) select a mod 100 from t500 order by rand(73);
+create table tf3 (pk int primary key auto_increment, a char(5)) engine=myisam;
+insert into tf3(a) select a mod 500 from t500 order by rand(79);
+
+create table t3(
+b3 int primary key,
+a3 int,
+h3 int,
+f3 char(5),
+filler3 char(255) default 'vvv'
+) engine=innodb, stats_persistent=1;
+insert into t3(b3,a3,h3,f3)
+  select tb3.a, ta3.a, th3.a, tf3.a
+  from tb3, ta3, th3, tf3
+    where tb3.pk = ta3.pk and tb3.pk = th3.pk and tb3.pk = tf3.pk;
+drop table tb3,ta3,th3,tf3;
+
+create index idx_h3 on t3(h3);
+analyze table t3;
+
+select count(*) from t3;
+select count(distinct b3) from t3;
+select count(distinct a3) from t3;
+select count(distinct h3) from t3;
+select count(distinct f3) from t3;
+
+--echo # for test stability manually set statistical values for t3/idx_* must
+--echo # correspond to the result values returned by the select queries above
+
+update mysql.innodb_index_stats set stat_value = 100
+  where database_name = 'index_intersect_ext' and table_name = 't3' and
+        index_name = 'PRIMARY' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 100
+  where database_name = 'index_intersect_ext' and table_name = 't3' and
+        index_name = 'idx_h3' and stat_name = 'n_diff_pfx01'; 
+update mysql.innodb_index_stats set stat_value = 500
+  where database_name = 'index_intersect_ext' and table_name = 't3' and
+        index_name = 'idx_h3' and stat_name = 'n_diff_pfx02'; 
+
+update mysql.innodb_table_stats set n_rows = 500
+  where database_name = 'index_intersect_ext' and table_name = 't3';
+flush table t3;
+
+select table_name, n_rows from mysql.innodb_table_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't3';
+select table_name, index_name, stat_name, stat_value
+  from mysql.innodb_index_stats 
+  where database_name = 'index_intersect_ext' and table_name = 't3' and
+        index_name in ('PRIMARY', 'idx_h3');
+
+--echo # 1.1 index intersect: range_scan, subquery scan using foreign key
+let $q11a = 
+select avg(d) from t
+  where c between 0 and 99 and
+        a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+eval explain $q11a;
+# eval explain format=json $q11a;
+# eval explain format=tree $q11a;
+eval $q11a;
+--echo # check with index scan
+select avg(d) from t use index (idx_a)
+  where c between 0 and 99 and
+        a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+let $q11b =
+select a,b,c,d,e,f from t
+  where c between 0 and 19 and
+        a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+eval explain $q11b;
+eval $q11b;
+let $q11c =
+select sum(d) from t
+  where c between 0 and 19 and
+        a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+eval explain $q11c;
+eval $q11c;
+--echo # check with index scan
+select sum(d) from t use index (idx_a)
+  where c between 0 and 19 and
+        a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+
+--echo # 1.2 index intersect: subquery scan using foreign key, range scan
+let $q12a = 
+select avg(d) from t
+  where c between 0 and 99 and
+        a in (select a1 from t1 where h1 between 0 and 3 group by a1);
+eval explain $q12a;
+# eval explain format=json $q12a;
+# eval explain format=tree $q12a;
+eval $q12a;
+--echo # check with index scan
+select avg(d) from t use index (idx_a)
+  where c between 0 and 99 and
+        a in (select a1 from t1 where h1 between 0 and 3 group by a1);
+let $q12b =
+select a,b,c,d,e,f from t
+  where c between 0 and 39 and
+        a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+eval explain $q12b;
+eval $q12b;
+let $q12c =
+select sum(d) from t
+  where c between 0 and 39 and
+        a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+eval explain $q12c;
+eval $q12c;
+--echo # check with index scan
+select sum(d) from t use index (idx_a)
+  where c between 0 and 39 and
+        a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+
+--echo # 1.3 index intersect: range_scan, subquery scan using non-foreign key
+let $q13a = 
+select avg(d) from t
+  where b between 0 and 16 and
+        c in (select c1 from t1 where h1 between 0 and 8 group by c1);
+eval explain $q13a;
+# eval explain format=json $q13a;
+# eval explain format=tree $q13a;
+eval $q13a;
+--echo # check with index scan
+select avg(d) from t use index (idx_b)
+  where b between 0 and 16 and
+        c in (select c1 from t1 where h1 between 0 and 9 group by c1);
+let $q13b =
+select a,b,c,d,e,f from t
+  where b between 0 and 5 and
+        c in (select c1 from t1 where h1 between 4 and 7 group by c1);
+eval explain $q13b;
+eval $q13b;
+let $q13c =
+select sum(d) from t
+  where b between 0 and 5 and
+        c in (select c1 from t1 where h1 between 4 and 7 group by c1);
+eval explain $q13c;
+eval $q13c;
+--echo # check with index scan
+select sum(d) from t use index (idx_b)
+  where b between 0 and 5 and
+        c in (select c1 from t1 where h1 between 4 and 7 group by c1);
+
+--echo # 1.4 index intersect: subquery scan using non-foreign key, range scan
+let $q14a = 
+select avg(d) from t
+  where b between 0 and 19 and
+        c in (select c1 from t1 where h1 between 5 and 9 group by c1);
+eval explain $q14a;
+# eval explain format=json $q14a;
+# eval explain format=tree $q14a;
+eval $q14a;
+--echo # check with index scan
+select avg(d) from t use index (idx_b)
+  where b between 0 and 19 and
+        c in (select c1 from t1 where h1 between 5 and 9 group by c1);
+let $q14b =
+select a,b,c,d,e,f from t
+  where b between 0 and 7 and
+        c in (select c1 from t1 where h1 between 5 and 6 group by c1);
+eval explain $q14b;
+eval $q14b;
+let $q14c =
+select sum(d) from t
+  where b between 0 and 7 and
+        c in (select c1 from t1 where h1 between 5 and 6 group by c1);
+eval explain $q14c;
+eval $q14c;
+--echo # check with index scan
+select sum(d) from t use index (idx_b)
+  where b between 0 and 7 and
+        c in (select c1 from t1 where h1 between 5 and 6 group by c1);
+
+--echo # 1.5 no index intersect: range_scan only as idx_e is partial, will use
+--echo #     index intersect: range_scan, subquery scan using non-foreign key
+--echo #     with recheck of IN predicate in the next version
+let $q15a = 
+select avg(d) from t
+  where b between 0 and 19 and
+        e in (select e1 from t1 where h1 between 5 and 9 group by e1);
+eval explain $q15a;
+# eval explain format=json $q15a;
+# eval explain format=tree $q15a;
+eval $q15a;
+--echo # check with index scan
+select avg(d) from t use index (idx_b)
+  where b between 0 and 19 and
+        e in (select e1 from t1 where h1 between 5 and 9 group by e1);
+let $q15b =
+select a,b,c,d,e,f from t
+  where b between 0 and 7 and
+        e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+eval explain $q15b;
+eval $q15b;
+let $q15c =
+select sum(d) from t
+  where b between 0 and 7 and
+        e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+eval explain $q15c;
+eval $q15c;
+--echo # check with index scan
+select sum(d) from t use index (idx_b)
+  where b between 0 and 7 and
+        e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+
+--echo # 1.6 no index intersect: range_scan only as idx_e is partial, will use
+--echo #     index intersect: subquery scan using non-foreign key, range scan
+--echo #     with recheck of IN predicate in the next version
+let $q16a = 
+select avg(d) from t
+  where b between 0 and 19 and
+        e in (select e1 from t1 where h1 between 8 and 9 group by e1);
+eval explain $q16a;
+# eval explain format=json $q16a;
+# eval explain format=tree $q16a;
+eval $q16a;
+--echo # check with index scan
+select avg(d) from t use index (idx_b)
+  where b between 0 and 19 and
+        e in (select e1 from t1 where h1 between 8 and 9 group by e1);
+let $q16b =
+select a,b,c,d,e,f from t
+  where b between 0 and 9 and
+        e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+eval explain $q16b;
+eval $q16b;
+let $q16c =
+select sum(d) from t
+  where b between 0 and 9 and
+        e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+eval explain $q16c;
+eval $q16c;
+--echo # check with index scan
+select sum(d) from t use index (idx_b)
+  where b between 0 and 9 and
+        e in (select e1 from t1 where h1 between 7 and 8 group by e1);
+ 
+--echo # 1.7 index intersect: range_scan, subquery scan using foreign key
+--echo   currently with forced materialization of subquery 
+let $q17a = 
+select avg(d) from t
+  where b between 0 and 19 and
+        c in (select c1i from t1i where h1 between 0 and 9 group by c1i);
+eval explain $q17a;
+# eval explain format=json $q17a;
+# eval explain format=tree $q17a;
+eval $q17a;
+--echo # check with index scan
+select avg(d) from t use index (idx_c)
+  where b between 0 and 19 and
+        c in (select c1i from t1i where h1 between 0 and 9 group by c1i);
+
+--echo # 2.1 index intersect: 2 subquery scans using foreign keys
+let $q21a = 
+select avg(d) from t
+  where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+eval explain $q21a;
+# eval explain format=json $q21a;
+# eval explain format=tree $q21a;
+eval $q21a;
+--echo # check with table scan
+select avg(d) from t use index ()
+  where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+let $q21b =
+select a,b,c,d,e,f from t
+  where c in (select c2 from t2 where h2 between 0 and 1 group by c2) and
+        a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+eval explain $q21b;
+eval $q21b;
+let $q21c =
+select sum(d) from t
+  where c in (select c2 from t2 where h2 between 0 and 1 group by c2) and
+        a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+eval explain $q21c;
+eval $q21c;
+--echo # check with table scan
+select sum(d) from t use index ()
+  where c in (select c2 from t2 where h2 between 0 and 1 group by c2) and
+        a in (select a1 from t1 where h1 between 6 and 7 group by a1);
+
+--echo # 2.2 no index intersect: table scan as idx_e is partial, will use
+--echo #     index intersect: 2 subquery scans on foreign and non-foreign keys
+--echo #     with recheck of IN predicate in the next version
+let $q22a = 
+select avg(d) from t
+  where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+        e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+eval explain $q22a;
+# eval explain format=json $q22a;
+# eval explain format=tree $q22a;
+eval $q22a;
+--echo # check with table scan
+select avg(d) from t use index ()
+  where c in (select c2 from t2 where h2 between 0 and 3 group by c2) and
+        e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+let $q22b =
+select a,b,c,d,e,f from t
+  where c in (select c2 from t2 where h2 between 2 and 3 group by c2) and
+        e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+eval explain $q22b;
+eval $q22b;
+let $q22c =
+select sum(d) from t
+  where c in (select c2 from t2 where h2 between 2 and 3 group by c2) and
+        e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+eval explain $q22c;
+eval $q22c;
+--echo # check with table scan
+select sum(d) from t use index ()
+  where c in (select c2 from t2 where h2 between 2 and 3 group by c2) and
+        e in (select e1 from t1 where h1 between 0 and 2 group by e1);
+
+--echo # 2.3 no index intersect: table scan as idx_e, idx_f are partial, will
+--echo #     use index intersect: 2 subquery scans on non-foreign keys
+--echo #     with recheck of both IN predicates
+let $q23a = 
+select avg(d) from t
+  where f in (select f2 from t2 where h2 between 0 and 3 group by f2) and
+        e in (select e1 from t1 where h1 between 8 and 10 group by e1);
+eval explain $q23a;
+# eval explain format=json $q23a;
+# eval explain format=tree $q23a;
+eval $q23a;
+--echo # check with table scan
+select avg(d) from t use index()
+  where f in (select f2 from t2 where h2 between 0 and 3 group by f2) and
+        e in (select e1 from t1 where h1 between 8 and 10 group by e1);
+
+--echo # 3.1 index intersect: 3 subquery scans on foreign keys
+let $q31a = 
+select avg(d) from t
+  where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+        b in (select b3 from t3 where h3 between 0 and 10 group by b3);
+eval explain $q31a;
+# eval explain format=json $q31a;
+# eval explain format=tree $q31a;
+eval $q31a;
+--echo # check with table scan
+select avg(d) from t use index ()
+  where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+        b in (select b3 from t3 where h3 between 0 and 10 group by b3);
+let $q31b =
+select a,b,c,d,e,f from t
+  where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+        b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+        a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+eval explain $q31b;
+eval $q31b;
+let $q31c =
+select sum(d) from t
+  where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+        b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+        a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+eval explain $q31c;
+eval $q31c;
+--echo # check with table scan
+select sum(d) from t use index ()
+  where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+        b in (select b3 from t3 where h3 between 0 and 8 group by b3) and
+        a in (select a1 from t1 where h1 between 0 and 7 group by a1);
+
+--echo # 3.2 index intersect: 2 subquery scans on foreign keys
+--echo #     as idx_f is partial, will use 
+--echo #     index intersect: 3 subquery scans on foreign and non-foreign keys
+--echo #     with recheck of IN predicate
+let $q32a = 
+select avg(d) from t
+  where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+        f in (select f3 from t3 where h3 between 0 and 3 group by f3);
+eval explain $q32a;
+# eval explain format=json $q32a;
+# eval explain format=tree $q32a;
+eval $q32a;
+--echo # check with table scan
+select avg(d) from t use index ()
+  where c in (select c2 from t2 where h2 between 0 and 15 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+        f in (select f3 from t3 where h3 between 0 and 3 group by f3);
+
+--echo # 3.3 index intersect: 2 subquery scans on foreign keys, range scan
+let $q33a = 
+select avg(d) from t
+  where c in (select c2 from t2 where h2 between 0 and 18 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+        b between 0 and 99;
+eval explain $q33a;
+# eval explain format=json $q33a;
+# eval explain format=tree $q33a;
+eval $q33a;
+--echo # check with index scan
+select avg(d) from t use index (idx_b)
+  where c in (select c2 from t2 where h2 between 0 and 18 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 9 group by a1) and
+        b between 0 and 99;
+let $q33b =
+select a,b,c,d,e,f from t
+  where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 6 group by a1) and
+        b between 0 and 49;
+eval explain $q31b;
+eval $q31b;
+let $q33c =
+select a,b,c,d,e,f from t
+  where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 6 group by a1) and
+        b between 0 and 49;
+eval explain $q33c;
+eval $q33c;
+--echo # check with table scan
+select sum(d) from t use index (idx_b)
+  where c in (select c2 from t2 where h2 between 0 and 12 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 6 group by a1) and
+        b between 0 and 49;
+
+--echo # 4.1 index intersect: subquery scan on foreign key, range scan and
+--echo       and IN predicate not selective enough
+let $q33a = 
+select avg(d) from t
+  where c in (select c2 from t2 where h2 between 0 and 18 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 99 group by a1) and
+        b between 0 and 99;
+eval explain $q32a;
+# eval explain format=json $q32a;
+# eval explain format=tree $q32a;
+--echo # check with index scan
+select avg(d) from t use index (idx_b)
+  where c in (select c2 from t2 where h2 between 0 and 18 group by c2) and
+        a in (select a1 from t1 where h1 between 0 and 99 group by a1) and
+        b between 0 and 99;
+
+drop table t,t1,t1i,t2,t3;
+drop table t100K,t1K,t100,t10,t2K,t500;
+
+drop database index_intersect_ext;
+
+set optimizer_switch='index_merge_sort_intersection=default';
+set optimizer_switch='index_subquery_scan=default';
+
+disconnect con1;
+--source include/wait_until_disconnected.inc
+connection default;
+
+update mysql.server_cost set cost_value=default_value
+  where cost_name='key_compare_cost';
+update mysql.server_cost set cost_value=default_value
+  where cost_name='row_evaluate_cost';
+flush optimizer_costs;
+
+set global innodb_stats_persistent=default;
+
+
+

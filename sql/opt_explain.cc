@@ -1377,11 +1377,23 @@ bool Explain_join::shallow_explain() {
   return false;
 }
 
+
+static Item *remove_redundant_conditions(Item * cond) {
+
+  if (!(cond->type() == Item::COND_ITEM &&
+        (static_cast<Item_func *>(cond)->functype() ==
+         Item_func::COND_AND_FUNC))) {
+    return cond->is_redundant_condition() ? nullptr : cond;
+  }
+  return static_cast<Item_cond_and *>(cond)->get_without_redundant_conjuncts();
+}
+
 bool Explain_join::explain_qep_tab(size_t tabnum) {
   tab = join->qep_tab + tabnum;
   type = tab->type();
   range_scan_path = tab->range_scan();
-  condition = tab->condition_optim();
+  condition = !tab->condition_optim() ?
+              0 : remove_redundant_conditions(tab->condition_optim());
   dynamic_range = tab->dynamic_range();
   skip_records_in_range = tab->skip_records_in_range();
   reversed_access = tab->reversed_access();
@@ -1390,6 +1402,7 @@ bool Explain_join::explain_qep_tab(size_t tabnum) {
   table = tab->table();
   usable_keys = tab->keys();
   usable_keys.merge(table->possible_quick_keys);
+  usable_keys.merge(table->possible_keys_for_subquery_scans);
   range_scan_type = -1;
 
   if (tab->type() == JT_RANGE || tab->type() == JT_INDEX_MERGE) {
@@ -1426,7 +1439,8 @@ bool Explain_join::explain_qep_tab(size_t tabnum) {
   }
 
   if (fmt->flush_entry() ||
-      (can_walk_clauses() && mark_subqueries(condition, fmt->entry())))
+      (can_walk_clauses() && mark_subqueries(tab->condition_optim(),
+                                             fmt->entry())))
     return true;
 
   if (sjm && fmt->is_hierarchical()) {

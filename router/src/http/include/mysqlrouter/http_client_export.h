@@ -1,43 +1,42 @@
-/*
-  Copyright (c) 2018, 2025, Oracle and/or its affiliates.
 
-  This program is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License, version 2.0,
-  as published by the Free Software Foundation.
+#ifndef HTTP_CLIENT_EXPORT_H
+#define HTTP_CLIENT_EXPORT_H
 
-  This program is designed to work with certain software (including
-  but not limited to OpenSSL) that is licensed under separate terms,
-  as designated in a particular file or component or in included license
-  documentation.  The authors of MySQL hereby grant you an additional
-  permission to link the program and your derivative works with the
-  separately licensed software that they have either included with
-  the program or referenced in the documentation.
-
-  This program is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with this program; if not, write to the Free Software
-  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
-*/
-
-#ifndef MYSQLROUTER_HTTP_CLIENT_EXPORT_INCLUDED
-#define MYSQLROUTER_HTTP_CLIENT_EXPORT_INCLUDED
-
-#ifdef _WIN32
-#ifdef http_client_DEFINE_STATIC
-#define HTTP_CLIENT_EXPORT
+#ifdef HTTP_CLIENT_STATIC_DEFINE
+#  define HTTP_CLIENT_EXPORT
+#  define HTTP_CLIENT_NO_EXPORT
 #else
-#ifdef http_client_EXPORTS
-#define HTTP_CLIENT_EXPORT __declspec(dllexport)
-#else
-#define HTTP_CLIENT_EXPORT __declspec(dllimport)
-#endif
-#endif
-#else
-#define HTTP_CLIENT_EXPORT
+#  ifndef HTTP_CLIENT_EXPORT
+#    ifdef http_client_EXPORTS
+        /* We are building this library */
+#      define HTTP_CLIENT_EXPORT __attribute__((visibility("default")))
+#    else
+        /* We are using this library */
+#      define HTTP_CLIENT_EXPORT __attribute__((visibility("default")))
+#    endif
+#  endif
+
+#  ifndef HTTP_CLIENT_NO_EXPORT
+#    define HTTP_CLIENT_NO_EXPORT __attribute__((visibility("hidden")))
+#  endif
 #endif
 
+#ifndef HTTP_CLIENT_DEPRECATED
+#  define HTTP_CLIENT_DEPRECATED 
 #endif
+
+#ifndef HTTP_CLIENT_DEPRECATED_EXPORT
+#  define HTTP_CLIENT_DEPRECATED_EXPORT HTTP_CLIENT_EXPORT HTTP_CLIENT_DEPRECATED
+#endif
+
+#ifndef HTTP_CLIENT_DEPRECATED_NO_EXPORT
+#  define HTTP_CLIENT_DEPRECATED_NO_EXPORT HTTP_CLIENT_NO_EXPORT HTTP_CLIENT_DEPRECATED
+#endif
+
+#if 0 /* DEFINE_NO_DEPRECATED */
+#  ifndef HTTP_CLIENT_NO_DEPRECATED
+#    define HTTP_CLIENT_NO_DEPRECATED
+#  endif
+#endif
+
+#endif /* HTTP_CLIENT_EXPORT_H */
